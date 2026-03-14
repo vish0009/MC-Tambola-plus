@@ -143,6 +143,304 @@ function handleHTTP(req, res) {
 // ─── HTTP server ──────────────────────────────────────────────────────────────
 const server = http.createServer(handleHTTP);
 
+// ─── WebSocket (no external library — raw upgrade) ───────────────────────────
+function wsHandshake(req, socket) {
+  const key = req.headers['sec-websocket-key'];
+  const accept = crypto
+    .createHash('sha1')
+    .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+    .digest('base64');
+  socket.write(
+    'HTTP/1.1 101 Switching Protocols\r\n' +
+    'Upgrade: websocket\r\n' +
+    'Connection: Upgrade\r\n' +
+    `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+  );
+}
+
+function parseWSFrame(buf) {
+  if (buf.length < 2) return null;
+  const b0 = buf[0], b1 = buf[1];
+  const opcode = b0 & 0x0f;
+  const masked  = (b1 & 0x80) !== 0;
+  let len = b1 & 0x7f;
+  let offset = 2;
+  if (len === 126) { len = buf.readUInt16BE(2); offset = 4; }
+  else if (len === 127) { len = Number(buf.readBigUInt64BE(2)); offset = 10; }
+  if (buf.length < offset + (masked ? 4 : 0) + len) return null;
+  let payload;
+  if (masked) {
+    const mask = buf.slice(offset, offset + 4); offset += 4;
+    payload = Buffer.alloc(len);
+    for (let i = 0; i < len; i++) payload[i] = buf[offset + i] ^ mask[i % 4];
+  } else {
+    payload = buf.slice(offset, offset + len);
+  }
+  return { opcode, payload };
+}
+
+function makeWSFrame(data) {
+  const payload = Buffer.from(data, 'utf8');
+  const len = payload.length;
+  let header;
+  if (len < 126) {
+    header = Buffer.alloc(2);
+    header[0] = 0x81; header[1] = len;
+  } else if (len < 65536) {
+    header = Buffer.alloc(4);
+    header[0] = 0x81; header[1] = 126;
+    header.writeUInt16BE(len, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[0] = 0x81; header[1] = 127;
+    header.writeBigUInt64BE(BigInt(len), 2);
+  }
+  return Buffer.concat([header, payload]);
+}
+
+function sendWS(socket, obj) {
+  try {
+    if (socket && !socket.destroyed) socket.write(makeWSFrame(JSON.stringify(obj)));
+  } catch(e) { /* ignore */ }
+}
+
+function broadcastPlayers(game, obj) {
+  for (const p of game.players.values()) sendWS(p.socket, obj);
+}
+
+server.on('upgrade', (req, socket, head) => {
+  if (req.url !== '/ws') { socket.destroy(); return; }
+  wsHandshake(req, socket);
+  let buf = Buffer.alloc(0);
+
+  socket.on('data', chunk => {
+    try {
+      buf = Buffer.concat([buf, chunk]);
+      const frame = parseWSFrame(buf);
+      if (!frame) return;
+      buf = Buffer.alloc(0);
+      if (frame.opcode === 8) { socket.destroy(); return; } // close
+      if (frame.opcode === 9) { // ping → pong
+        const pong = Buffer.from([0x8a, 0]);
+        socket.write(pong); return;
+      }
+      if (frame.opcode !== 1) return; // ignore non-text
+      const msg = JSON.parse(frame.payload.toString('utf8'));
+      handleMessage(socket, msg);
+    } catch(e) { console.error('[ws data error]', e.message); }
+  });
+
+  socket.on('close', () => handleDisconnect(socket));
+  socket.on('error', () => handleDisconnect(socket));
+});
+
+// ─── Game Helpers ─────────────────────────────────────────────────────────────
+function makeGameId() {
+  return crypto.randomBytes(3).toString('hex').toUpperCase();
+}
+
+function makePrizesState() {
+  const entry = () => ({ claimed: false, winnerId: null, winnerName: null });
+  return {
+    earlyFive:   entry(),
+    topLine:     entry(),
+    middleLine:  entry(),
+    bottomLine:  entry(),
+    corners:     entry(),
+    fullHouse:   entry(),
+  };
+}
+
+function makeNumberPool() {
+  return shuffle(Array.from({length: 90}, (_, i) => i + 1));
+}
+
+function callerStateFor(game) {
+  return {
+    gameId: game.gameId,
+    name: game.name,
+    phase: game.phase,
+    calledNumbers: game.calledNumbers,
+    currentNumber: game.currentNumber,
+    remaining: game.remaining.length,
+    speed: game.speed,
+    autoMode: game.autoMode,
+    prizes: game.prizes,
+    players: [...game.players.values()].map(p => ({
+      playerId: p.playerId,
+      name: p.name,
+      hasTicket: !!p.ticket,
+      markedCount: (p.marked || []).length,
+      connected: p.connected,
+    })),
+  };
+}
+
+function playerStateFor(game, player) {
+  return {
+    phase: game.phase,
+    calledNumbers: game.calledNumbers,
+    currentNumber: game.currentNumber,
+    ticket: player.ticket,
+    marked: player.marked,
+    pendingClaims: [...player.pendingClaims],
+    prizes: game.prizes,
+  };
+}
+
+const PRIZE_NAMES = {
+  earlyFive: 'Early Five', topLine: 'Top Line', middleLine: 'Middle Line',
+  bottomLine: 'Bottom Line', corners: 'Corners', fullHouse: 'Full House',
+};
+
+// Track which socket is which (caller or player)
+const socketMeta = new WeakMap(); // socket → { role:'caller'|'player', gameId, playerId }
+
+function handleMessage(socket, msg) {
+  const { type, gameId } = msg;
+  const game = gameId ? games.get(gameId) : null;
+
+  switch (type) {
+    // ── Caller: list games (used by players too) ──────────────────────────────
+    case 'listGames': {
+      const list = [...games.values()]
+        .filter(g => g.phase !== 'ended')
+        .map(g => ({ gameId: g.gameId, name: g.name, playerCount: g.players.size, phase: g.phase }));
+      sendWS(socket, { type: 'gameList', games: list });
+      break;
+    }
+
+    // ── Caller: create game ───────────────────────────────────────────────────
+    case 'createGame': {
+      const { name, pin } = msg;
+      if (!name || name.length < 1 || name.length > 30) {
+        sendWS(socket, { type: 'nameConflict', reason: 'Game name must be 1–30 characters' }); break;
+      }
+      if (!pin || !/^\d{4,8}$/.test(pin)) {
+        sendWS(socket, { type: 'nameConflict', reason: 'PIN must be 4–8 digits' }); break;
+      }
+      const nameLC = name.toLowerCase();
+      for (const g of games.values()) {
+        if (g.name.toLowerCase() === nameLC) {
+          sendWS(socket, { type: 'nameConflict', reason: 'Game name already taken' }); return;
+        }
+      }
+      const newGameId = makeGameId();
+      const newGame = {
+        gameId: newGameId, name, pin,
+        phase: 'lobby',
+        calledNumbers: [], currentNumber: null,
+        remaining: makeNumberPool(),
+        players: new Map(), prizes: makePrizesState(),
+        speed: 5, autoMode: false, autoTimer: null,
+        callerSocket: socket, bannedNames: new Set(),
+        createdAt: Date.now(), lastActivity: Date.now(),
+      };
+      games.set(newGameId, newGame);
+      socketMeta.set(socket, { role: 'caller', gameId: newGameId });
+      saveState();
+      sendWS(socket, { type: 'gameCreated', gameId: newGameId });
+      sendWS(socket, { type: 'stateUpdate', state: callerStateFor(newGame) });
+      break;
+    }
+
+    // ── Caller: reclaim ───────────────────────────────────────────────────────
+    case 'reclaimCaller': {
+      if (!game) { sendWS(socket, { type: 'reclaimError', reason: 'Game not found' }); break; }
+      if (game.pin !== msg.pin) { sendWS(socket, { type: 'reclaimError', reason: 'Invalid PIN' }); break; }
+      game.callerSocket = socket;
+      socketMeta.set(socket, { role: 'caller', gameId });
+      sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+
+    // ── Caller: get state ─────────────────────────────────────────────────────
+    case 'getState': {
+      const meta = socketMeta.get(socket);
+      if (!game) break;
+      if (meta && meta.role === 'caller') {
+        sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      } else {
+        const player = [...game.players.values()].find(p => p.socket === socket);
+        if (player) sendWS(socket, { type: 'playerStateUpdate', state: playerStateFor(game, player) });
+      }
+      break;
+    }
+
+    // ── Player: join ──────────────────────────────────────────────────────────
+    case 'joinGame': {
+      if (!game) { sendWS(socket, { type: 'joinError', reason: 'Game not found' }); break; }
+      if (game.phase === 'playing' || game.phase === 'paused') {
+        sendWS(socket, { type: 'joinError', reason: 'Game already in progress' }); break;
+      }
+      if (game.phase === 'ended') {
+        sendWS(socket, { type: 'joinError', reason: 'Game has ended' }); break;
+      }
+      if (game.players.size >= MAX_PLAYERS) {
+        sendWS(socket, { type: 'joinError', reason: 'Game is full (50 players max)' }); break;
+      }
+      const { name } = msg;
+      if (!name || name.trim().length === 0 || name.length > 20) {
+        sendWS(socket, { type: 'joinError', reason: 'Invalid name' }); break;
+      }
+      const trimName = name.trim();
+      if (game.bannedNames.has(trimName.toLowerCase())) {
+        sendWS(socket, { type: 'joinError', reason: 'You are banned from this game' }); break;
+      }
+      for (const p of game.players.values()) {
+        if (p.name.toLowerCase() === trimName.toLowerCase()) {
+          if (p.connected) {
+            sendWS(socket, { type: 'joinError', reason: 'Name already taken' }); return;
+          } else {
+            sendWS(socket, { type: 'joinError', reason: 'Name taken — use Rejoin if this was your session' }); return;
+          }
+        }
+      }
+      const playerId = game.players.size + 1;
+      const player = {
+        playerId, name: trimName, ticket: null, marked: [],
+        connected: true, socket, pendingClaims: new Set(),
+      };
+      game.players.set(playerId, player);
+      socketMeta.set(socket, { role: 'player', gameId, playerId });
+      game.lastActivity = Date.now();
+      saveState();
+      sendWS(socket, { type: 'joined', playerId, name: trimName, gameId });
+      sendWS(socket, { type: 'playerStateUpdate', state: playerStateFor(game, player) });
+      sendWS(game.callerSocket, { type: 'playerJoined', playerId, playerName: trimName });
+      sendWS(game.callerSocket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+
+    // ── Player: rejoin ────────────────────────────────────────────────────────
+    case 'rejoinGame': {
+      if (!game) { sendWS(socket, { type: 'joinError', reason: 'Game not found' }); break; }
+      const { playerId, name } = msg;
+      const player = game.players.get(playerId);
+      if (!player || player.name !== name || player.connected) {
+        sendWS(socket, { type: 'joinError', reason: 'Rejoin failed — session not found' }); break;
+      }
+      player.connected = true;
+      player.socket = socket;
+      socketMeta.set(socket, { role: 'player', gameId, playerId });
+      game.lastActivity = Date.now();
+      sendWS(socket, { type: 'rejoined', playerId, name, gameId });
+      sendWS(socket, { type: 'playerStateUpdate', state: playerStateFor(game, player) });
+      sendWS(game.callerSocket, { type: 'playerRejoined', playerId, playerName: name });
+      sendWS(game.callerSocket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+
+    default:
+      handleCallerMessage(socket, msg, game);
+  }
+}
+
+// Stubs — implemented in Task 7
+function handleCallerMessage(socket, msg, game) {}
+function handlePlayerMessage(socket, msg, game) {}
+function handleDisconnect(socket) {}
+
 // ─── Crash safety ─────────────────────────────────────────────────────────────
 process.on('uncaughtException', (err) => {
   console.error('[uncaughtException]', err);
