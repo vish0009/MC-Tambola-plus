@@ -436,10 +436,266 @@ function handleMessage(socket, msg) {
   }
 }
 
-// Stubs — implemented in Task 7
-function handleCallerMessage(socket, msg, game) {}
-function handlePlayerMessage(socket, msg, game) {}
-function handleDisconnect(socket) {}
+// ─── Auto-call ────────────────────────────────────────────────────────────────
+function scheduleAutoCall(game) {
+  clearAutoTimer(game);
+  game.autoTimer = setTimeout(() => {
+    try {
+      if (game.phase !== 'playing' || !game.autoMode) return;
+      if (game.remaining.length === 0) { endGame(game, 'All 90 numbers called'); return; }
+      const num = game.remaining.pop();
+      game.calledNumbers.push(num);
+      game.currentNumber = num;
+      game.lastActivity = Date.now();
+      saveState();
+      broadcastPlayers(game, { type: 'numberCalled', number: num, calledNumbers: game.calledNumbers });
+      sendWS(game.callerSocket, { type: 'stateUpdate', state: callerStateFor(game) });
+      if (game.autoMode) scheduleAutoCall(game);
+    } catch(e) { console.error('[autoCall error]', e.message); }
+  }, game.speed * 1000);
+}
+
+function clearAutoTimer(game) {
+  if (game.autoTimer) { clearTimeout(game.autoTimer); game.autoTimer = null; }
+}
+
+function endGame(game, reason) {
+  clearAutoTimer(game);
+  game.phase = 'ended';
+  game.autoMode = false;
+  game.lastActivity = Date.now();
+  saveState();
+  broadcastPlayers(game, { type: 'gameEnded', reason });
+  sendWS(game.callerSocket, { type: 'stateUpdate', state: callerStateFor(game) });
+}
+
+// ─── Disconnect handler ───────────────────────────────────────────────────────
+function handleDisconnect(socket) {
+  const meta = socketMeta.get(socket);
+  if (!meta) return;
+  const game = games.get(meta.gameId);
+  if (!game) return;
+  if (meta.role === 'caller') {
+    game.callerSocket = null;
+  } else if (meta.role === 'player') {
+    const player = game.players.get(meta.playerId);
+    if (player) {
+      player.connected = false;
+      player.socket = null;
+      sendWS(game.callerSocket, { type: 'playerDisconnected', playerId: meta.playerId });
+      sendWS(game.callerSocket, { type: 'stateUpdate', state: callerStateFor(game) });
+    }
+  }
+  socketMeta.delete(socket);
+}
+
+function handleCallerMessage(socket, msg, game) {
+  if (!game) return;
+  const { type, gameId } = msg;
+
+  // Verify caller
+  if (game.callerSocket !== socket) {
+    // Could be a player message — route accordingly
+    handlePlayerMessage(socket, msg, game);
+    return;
+  }
+
+  switch (type) {
+    case 'startGame': {
+      if (game.phase !== 'lobby') break;
+      game.phase = 'playing';
+      game.lastActivity = Date.now();
+      saveState();
+      broadcastPlayers(game, { type: 'gameStarted' });
+      sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+    case 'pauseGame': {
+      if (game.phase !== 'playing') break;
+      clearAutoTimer(game);
+      game.phase = 'paused';
+      game.autoMode = false;
+      game.lastActivity = Date.now();
+      saveState();
+      broadcastPlayers(game, { type: 'gamePaused' });
+      sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+    case 'resumeGame': {
+      if (game.phase !== 'paused') break;
+      game.phase = 'playing';
+      game.lastActivity = Date.now();
+      saveState();
+      broadcastPlayers(game, { type: 'gameResumed' });
+      sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+    case 'endGame': {
+      endGame(game, 'Host ended the game');
+      sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+    case 'resetGame': {
+      if (game.phase !== 'ended') break;
+      clearAutoTimer(game);
+      game.phase = 'lobby';
+      game.calledNumbers = [];
+      game.currentNumber = null;
+      game.remaining = makeNumberPool();
+      game.prizes = makePrizesState();
+      game.autoMode = false;
+      game.bannedNames = new Set();
+      for (const p of game.players.values()) {
+        p.ticket = null; p.marked = []; p.pendingClaims = new Set();
+      }
+      game.lastActivity = Date.now();
+      saveState();
+      broadcastPlayers(game, { type: 'gameReset' });
+      sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+    case 'callNumber': {
+      if (game.phase !== 'playing') break;
+      if (game.remaining.length === 0) { endGame(game, 'All 90 numbers called'); break; }
+      const num = game.remaining.pop();
+      game.calledNumbers.push(num);
+      game.currentNumber = num;
+      game.lastActivity = Date.now();
+      saveState();
+      broadcastPlayers(game, { type: 'numberCalled', number: num, calledNumbers: game.calledNumbers });
+      sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+    case 'setSpeed': {
+      const spd = parseInt(msg.speed, 10);
+      if (spd >= 1 && spd <= 30) { game.speed = spd; saveState(); }
+      sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+    case 'startAuto': {
+      if (game.phase !== 'playing') break;
+      game.autoMode = true;
+      scheduleAutoCall(game);
+      sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+    case 'stopAuto': {
+      clearAutoTimer(game);
+      game.autoMode = false;
+      saveState();
+      sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+    case 'assignTicket': {
+      if (game.phase !== 'lobby') break;
+      const p = game.players.get(msg.playerId);
+      if (!p) break;
+      p.ticket = generateTicket();
+      game.lastActivity = Date.now();
+      saveState();
+      sendWS(p.socket, { type: 'ticketAssigned', ticket: p.ticket });
+      sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+    case 'assignAllTickets': {
+      if (game.phase !== 'lobby') break;
+      for (const p of game.players.values()) {
+        p.ticket = generateTicket();
+        sendWS(p.socket, { type: 'ticketAssigned', ticket: p.ticket });
+      }
+      game.lastActivity = Date.now();
+      saveState();
+      sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+    case 'kickPlayer': {
+      const kp = game.players.get(msg.playerId);
+      if (!kp) break;
+      sendWS(kp.socket, { type: 'kicked', reason: 'You were removed by the host' });
+      if (kp.socket) kp.socket.destroy();
+      game.players.delete(msg.playerId);
+      game.lastActivity = Date.now();
+      saveState();
+      sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+    case 'banPlayer': {
+      const bp = game.players.get(msg.playerId);
+      if (!bp) break;
+      game.bannedNames.add(bp.name.toLowerCase());
+      sendWS(bp.socket, { type: 'banned', reason: 'You were banned from this game' });
+      if (bp.socket) bp.socket.destroy();
+      game.players.delete(msg.playerId);
+      game.lastActivity = Date.now();
+      saveState();
+      sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+    case 'approveClaim': {
+      const { playerId, prizeKey } = msg;
+      const ap = game.players.get(playerId);
+      if (!ap || !ap.pendingClaims.has(prizeKey)) break;
+      if (game.prizes[prizeKey].claimed) {
+        sendWS(ap.socket, { type: 'claimRejected', prizeKey, reason: 'Prize already claimed' }); break;
+      }
+      ap.pendingClaims.delete(prizeKey);
+      game.prizes[prizeKey] = { claimed: true, winnerId: playerId, winnerName: ap.name };
+      game.lastActivity = Date.now();
+      saveState();
+      broadcastPlayers(game, { type: 'prizeClaimed', prizeKey, prizeName: PRIZE_NAMES[prizeKey], playerName: ap.name });
+      sendWS(game.callerSocket, { type: 'stateUpdate', state: callerStateFor(game) });
+      if (prizeKey === 'fullHouse') endGame(game, `Full House claimed by ${ap.name}`);
+      break;
+    }
+    case 'rejectClaim': {
+      const { playerId: rpid, prizeKey: rpk } = msg;
+      const rp = game.players.get(rpid);
+      if (!rp) break;
+      rp.pendingClaims.delete(rpk);
+      sendWS(rp.socket, { type: 'claimRejected', prizeKey: rpk, reason: 'Claim rejected by host' });
+      break;
+    }
+  }
+}
+
+function handlePlayerMessage(socket, msg, game) {
+  if (!game) return;
+  const meta = socketMeta.get(socket);
+  if (!meta || meta.role !== 'player') return;
+  const player = game.players.get(meta.playerId);
+  if (!player) return;
+
+  switch (msg.type) {
+    case 'markNumber': {
+      const n = parseInt(msg.number, 10);
+      if (!player.marked.includes(n)) player.marked.push(n);
+      break;
+    }
+    case 'unmarkNumber': {
+      player.marked = player.marked.filter(x => x !== msg.number);
+      break;
+    }
+    case 'claimPrize': {
+      const { prizeKey } = msg;
+      if (!PRIZE_NAMES[prizeKey]) break;
+      if (game.prizes[prizeKey].claimed) {
+        sendWS(socket, { type: 'claimRejected', prizeKey, reason: 'Prize already claimed' }); break;
+      }
+      if (player.pendingClaims.has(prizeKey)) break; // silent ignore
+      const result = validateClaim(game, meta.playerId, prizeKey);
+      if (!result.valid) {
+        sendWS(game.callerSocket, { type: 'claimInvalid', prizeKey, playerId: meta.playerId, playerName: player.name, reason: 'Numbers not yet fully called' });
+        sendWS(socket, { type: 'claimRejected', prizeKey, reason: 'Numbers not yet fully called' });
+        break;
+      }
+      player.pendingClaims.add(prizeKey);
+      const serverValidMarked = player.marked.filter(n => game.calledNumbers.includes(n));
+      sendWS(game.callerSocket, { type: 'claimRequest', playerId: meta.playerId, playerName: player.name, prizeKey, prizeName: PRIZE_NAMES[prizeKey], ticket: player.ticket, serverValidMarked });
+      sendWS(socket, { type: 'claimPending', prizeKey });
+      break;
+    }
+  }
+}
 
 // ─── Crash safety ─────────────────────────────────────────────────────────────
 process.on('uncaughtException', (err) => {
