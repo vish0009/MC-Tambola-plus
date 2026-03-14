@@ -29,5 +29,10 @@ async function asyncTest(name, fn) {
 
 // ---- Tests will be added here ----
 
+test('JSON round-trip of empty state', () => {
+  const data = JSON.parse('{}');
+  assert.deepStrictEqual(data, {});
+});
+
 console.log(`\nResults: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

@@ -40,9 +40,78 @@ function getMime(filePath) {
   return MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
 }
 
-// ─── Persistence stubs (implemented in Task 3) ────────────────────────────────
-function saveState() { /* implemented in Task 3 */ }
-function loadState() { /* implemented in Task 3 */ }
+// ─── Persistence ─────────────────────────────────────────────────────────────
+function serializeGames() {
+  const obj = {};
+  for (const [id, g] of games) {
+    obj[id] = {
+      gameId: g.gameId,
+      name: g.name,
+      pin: g.pin,
+      phase: g.phase,
+      calledNumbers: g.calledNumbers,
+      currentNumber: g.currentNumber,
+      remaining: g.remaining,
+      speed: g.speed,
+      autoMode: false, // never persist true
+      bannedNames: [...g.bannedNames],
+      createdAt: g.createdAt,
+      lastActivity: g.lastActivity,
+      prizes: g.prizes,
+      players: [...g.players.values()].map(p => ({
+        playerId: p.playerId,
+        name: p.name,
+        ticket: p.ticket,
+        marked: p.marked,
+        connected: false,
+        pendingClaims: [...p.pendingClaims],
+      })),
+    };
+  }
+  return JSON.stringify(obj, null, 2);
+}
+
+function saveState() {
+  try {
+    const tmp = STATE_FILE + '.tmp';
+    fs.writeFileSync(tmp, serializeGames());
+    fs.renameSync(tmp, STATE_FILE);
+  } catch (e) {
+    console.error('[saveState error]', e.message);
+  }
+}
+
+function loadState() {
+  try {
+    if (!fs.existsSync(STATE_FILE)) return;
+    const raw = fs.readFileSync(STATE_FILE, 'utf8');
+    const obj = JSON.parse(raw);
+    const now = Date.now();
+    for (const [id, g] of Object.entries(obj)) {
+      if (g.phase === 'ended' && now - g.lastActivity > GAME_EXPIRY_MS) continue;
+      const players = new Map();
+      for (const p of g.players) {
+        players.set(p.playerId, {
+          ...p,
+          connected: false,
+          socket: null,
+          pendingClaims: new Set(p.pendingClaims || []),
+        });
+      }
+      games.set(id, {
+        ...g,
+        autoMode: false,
+        autoTimer: null,
+        callerSocket: null,
+        bannedNames: new Set(g.bannedNames || []),
+        players,
+      });
+    }
+    console.log(`[loadState] Restored ${games.size} game(s)`);
+  } catch (e) {
+    console.warn('[loadState] Could not load state, starting fresh:', e.message);
+  }
+}
 
 // ─── HTTP request handler ─────────────────────────────────────────────────────
 function handleHTTP(req, res) {
@@ -94,4 +163,4 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`╚══════════════════════════════════╝\n`);
 });
 
-module.exports = { games, getLocalIP, getMime, saveState, loadState }; // for test.js
+module.exports = { games, getLocalIP, getMime, saveState, loadState, serializeGames }; // for test.js
