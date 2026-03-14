@@ -100,7 +100,7 @@
 
 <!-- Join section: enter IP -->
 <div class="ip-section" id="joinSection">
-  <input type="text" id="ipInput" placeholder="Host IP address (e.g. 192.168.1.5)" inputmode="decimal" />
+  <input type="text" id="ipInput" placeholder="Host IP address (e.g. 192.168.1.5)" inputmode="decimal" maxlength="15" />
   <div class="error" id="ipError"></div>
   <button class="btn btn-join" onclick="connectToHost()">Connect</button>
   <button class="back-link" onclick="showMain()">← Back</button>
@@ -108,9 +108,9 @@
 
 <!-- Rejoin section -->
 <div class="ip-section" id="rejoinSection">
-  <input type="text" id="rejoinIp" placeholder="Host IP address" inputmode="decimal" />
-  <input type="text" id="rejoinGameId" placeholder="Game ID" style="text-transform:uppercase" />
-  <input type="text" id="rejoinPin" placeholder="Host PIN (4–8 digits)" inputmode="numeric" />
+  <input type="text" id="rejoinIp" placeholder="Host IP address" inputmode="decimal" maxlength="15" />
+  <input type="text" id="rejoinGameId" placeholder="Game ID" style="text-transform:uppercase" maxlength="20" />
+  <input type="text" id="rejoinPin" placeholder="Host PIN (4–8 digits)" inputmode="numeric" maxlength="8" />
   <div class="error" id="rejoinError"></div>
   <button class="btn btn-host" onclick="doRejoinCaller()">Rejoin as Host</button>
   <button class="back-link" onclick="showMain()">← Back</button>
@@ -125,11 +125,13 @@ function showMain() {
 function showJoin() {
   document.getElementById('mainMenu').style.display = 'none';
   document.getElementById('joinSection').classList.add('visible');
+  document.getElementById('ipError').textContent = '';
   document.getElementById('ipInput').focus();
 }
 function showRejoin() {
   document.getElementById('mainMenu').style.display = 'none';
   document.getElementById('rejoinSection').classList.add('visible');
+  document.getElementById('rejoinError').textContent = '';
 }
 
 function hostGame() {
