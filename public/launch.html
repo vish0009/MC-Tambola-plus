@@ -136,13 +136,26 @@ function showRejoin() {
 
 function hostGame() {
   if (window.Capacitor && window.Capacitor.isNativePlatform()) {
-    const { NodeJS } = window.Capacitor.Plugins;
-    NodeJS.start().then(() => {
-      window.location.href = 'http://localhost:3000/caller.html';
-    }).catch(err => {
-      console.error('NodeJS start failed:', err);
+    const NodeJS = window.Capacitor.Plugins.NodeJS;
+    if (!NodeJS || typeof NodeJS.start !== 'function') {
       window.location.href = '/caller.html';
-    });
+      return;
+    }
+    const timeout = setTimeout(() => {
+      alert('Server startup timed out. Trying fallback…');
+      window.location.href = '/caller.html';
+    }, 10000);
+    NodeJS.start()
+      .then(() => {
+        clearTimeout(timeout);
+        window.location.href = 'http://localhost:3000/caller.html';
+      })
+      .catch(err => {
+        clearTimeout(timeout);
+        console.error('NodeJS start failed:', err);
+        alert('Failed to start game server. Trying fallback…');
+        window.location.href = '/caller.html';
+      });
   } else {
     window.location.href = '/caller.html';
   }
