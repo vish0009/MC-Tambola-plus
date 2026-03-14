@@ -220,6 +220,40 @@ function generateTicket() {
   throw new Error('Ticket generation failed after MAX_RETRIES');
 }
 
+// ─── Prize Validation ─────────────────────────────────────────────────────────
+function validateClaim(game, playerId, prizeKey) {
+  const player = game.players.get(playerId);
+  if (!player) return { valid: false, reason: 'Player not found' };
+  const calledSet = new Set(game.calledNumbers);
+  const ticket = player.ticket;
+  const validMarked = new Set(player.marked.filter(n => calledSet.has(n)));
+
+  const rowNums = (r) => ticket[r].filter(n => n !== 0);
+  const firstOf = (r) => ticket[r].find(n => n !== 0);
+  const lastOf  = (r) => [...ticket[r]].reverse().find(n => n !== 0);
+
+  switch (prizeKey) {
+    case 'earlyFive':
+      return { valid: validMarked.size >= 5 };
+    case 'topLine':
+      return { valid: rowNums(0).every(n => validMarked.has(n)) };
+    case 'middleLine':
+      return { valid: rowNums(1).every(n => validMarked.has(n)) };
+    case 'bottomLine':
+      return { valid: rowNums(2).every(n => validMarked.has(n)) };
+    case 'corners': {
+      const corners = [firstOf(0), lastOf(0), firstOf(2), lastOf(2)];
+      return { valid: corners.every(n => n && validMarked.has(n)) };
+    }
+    case 'fullHouse': {
+      const all = [0,1,2].flatMap(r => rowNums(r));
+      return { valid: all.every(n => validMarked.has(n)) };
+    }
+    default:
+      return { valid: false, reason: 'Unknown prize key' };
+  }
+}
+
 // ─── Start (only when run directly, not when required by tests) ───────────────
 if (require.main === module) {
   loadState();
@@ -232,4 +266,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { games, getLocalIP, getMime, saveState, loadState, serializeGames, generateTicket }; // for test.js
+module.exports = { games, getLocalIP, getMime, saveState, loadState, serializeGames, generateTicket, validateClaim }; // for test.js
