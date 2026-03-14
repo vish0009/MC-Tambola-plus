@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>MC Tambola — Player</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: #0f1729;
+  color: #f1f5f9;
+  font-family: system-ui, sans-serif;
+  min-height: 100dvh;
+  padding: 1rem;
+  max-width: 480px;
+  margin: 0 auto;
+}
+h1 { font-size: 1.25rem; color: #f59e0b; margin-bottom: 1rem; }
+.card { background: #1a2340; border-radius: 1rem; padding: 1rem; margin-bottom: 0.875rem; }
+.card h2 { font-size: 0.8rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.75rem; }
+
+/* Connection status */
+#statusBar { font-size: 0.8rem; color: #94a3b8; margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.dot.online { background: #10b981; } .dot.offline { background: #ef4444; }
+
+/* Game list */
+.game-item { padding: 0.875rem; background: #0f1729; border-radius: 0.75rem; margin-bottom: 0.5rem; cursor: pointer; border: 2px solid transparent; transition: border-color 0.2s; }
+.game-item:hover { border-color: #f59e0b; }
+.game-name { font-weight: 700; }
+.game-meta { font-size: 0.8rem; color: #94a3b8; margin-top: 0.2rem; }
+.badge { display: inline-block; padding: 0.15rem 0.4rem; border-radius: 0.3rem; font-size: 0.7rem; font-weight: 700; }
+.badge-lobby { background: #2d3a5c; color: #94a3b8; }
+.badge-playing { background: #10b981; color: #fff; }
+.badge-paused { background: #f59e0b; color: #0f1729; }
+
+input[type=text] {
+  width: 100%; padding: 0.75rem 1rem; background: #0f1729; border: 2px solid #2d3a5c;
+  border-radius: 0.75rem; color: #f1f5f9; font-size: 1rem; outline: none; margin-bottom: 0.5rem;
+}
+input:focus { border-color: #f59e0b; }
+.btn { padding: 0.75rem 1.5rem; border: none; border-radius: 0.75rem; font-size: 0.95rem; font-weight: 700; cursor: pointer; width: 100%; }
+.btn-gold { background: #f59e0b; color: #0f1729; }
+.btn-outline { background: transparent; border: 2px solid #f59e0b; color: #f59e0b; }
+.error { color: #ef4444; font-size: 0.85rem; margin-bottom: 0.5rem; min-height: 1.2em; }
+
+/* Current number display */
+#currentNum {
+  font-size: 6rem; font-weight: 900; color: #f59e0b; text-align: center; line-height: 1;
+  animation: pop 0.4s ease;
+}
+@keyframes pop { 0%{transform:scale(0.4);opacity:0} 70%{transform:scale(1.2)} 100%{transform:scale(1);opacity:1} }
+#lastNums { display: flex; gap: 0.5rem; justify-content: center; flex-wrap: wrap; margin-top: 0.5rem; }
+.last-num {
+  padding: 0.25rem 0.5rem; border-radius: 0.4rem;
+  background: #2d3a5c; font-size: 0.9rem; font-weight: 600; color: #94a3b8;
+}
+
+/* Ticket */
+.ticket-grid { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+.tic {
+  aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
+  border-radius: 0.4rem; font-size: 0.7rem; font-weight: 700;
+  background: #0f1729; color: #94a3b8; cursor: pointer;
+  border: 2px solid transparent; transition: all 0.2s; user-select: none;
+}
+.tic.blank { background: transparent; border-color: transparent; cursor: default; }
+.tic.called { border-color: #f59e0b; color: #f59e0b; }
+.tic.marked { background: #f59e0b; color: #0f1729; position: relative; }
+.tic.marked::after { content: '✓'; position: absolute; font-size: 0.5rem; top: 1px; right: 2px; }
+
+/* Prizes */
+.prize-btn {
+  padding: 0.6rem 0.875rem; border-radius: 0.6rem; border: 2px solid #f59e0b;
+  background: transparent; color: #f59e0b; font-size: 0.8rem; font-weight: 700;
+  cursor: pointer; transition: all 0.2s; margin: 0.25rem;
+}
+.prize-btn:hover { background: #f59e0b22; }
+.prize-btn.pending { border-color: #94a3b8; color: #94a3b8; cursor: default; }
+.prize-btn.claimed { border-color: #10b981; color: #10b981; cursor: default; }
+.prize-btn.claimed::before { content: '✓ '; }
+#prizeWrap { display: flex; flex-wrap: wrap; }
+
+/* Mini board */
+.mini-board { display: grid; grid-template-columns: repeat(9, 1fr); gap: 2px; }
+.mc { font-size: 0.55rem; text-align: center; padding: 2px; border-radius: 2px; color: #94a3b8; background: #0f1729; }
+.mc.called { background: #f59e0b; color: #0f1729; font-weight: 700; }
+
+/* Toast */
+#toast {
+  position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%);
+  background: #10b981; color: #fff; padding: 0.75rem 1.5rem; border-radius: 2rem;
+  font-weight: 700; font-size: 0.9rem; opacity: 0; pointer-events: none;
+  transition: opacity 0.3s; white-space: nowrap; z-index: 999;
+}
+#toast.show { opacity: 1; }
+
+/* Confetti canvas */
+#confetti { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 998; }
+</style>
+</head>
+<body>
+
+<canvas id="confetti"></canvas>
+<div id="toast"></div>
+
+<!-- Screen: Game List -->
+<div id="screenList">
+  <h1>🎱 MC Tambola</h1>
+  <div id="statusBar"><span class="dot offline" id="connDot"></span><span id="connText">Connecting…</span></div>
+  <div class="card">
+    <h2>Available Games</h2>
+    <div id="gameList"><div style="color:#94a3b8;font-size:0.85rem">Loading…</div></div>
+  </div>
+</div>
+
+<!-- Screen: Join form -->
+<div id="screenJoin" style="display:none">
+  <h1>Join Game</h1>
+  <div class="card">
+    <h2 id="joinGameName">Game Name</h2>
+    <div class="error" id="joinError"></div>
+    <input type="text" id="nicknameInput" placeholder="Your nickname (1–20 chars)" maxlength="20" />
+    <button class="btn btn-gold" onclick="doJoin()">Join →</button>
+    <br><br>
+    <button class="btn btn-outline" onclick="showList()" style="margin-top:0.5rem">← Back</button>
+  </div>
+</div>
+
+<!-- Screen: Lobby wait -->
+<div id="screenLobby" style="display:none">
+  <h1>🎱 MC Tambola</h1>
+  <div class="card" style="text-align:center">
+    <h2>Waiting for host to start…</h2>
+    <div style="font-size:3rem;margin:1rem 0">⏳</div>
+    <div id="lobbyMsg" style="color:#94a3b8;font-size:0.85rem">Your ticket will be assigned soon.</div>
+  </div>
+</div>
+
+<!-- Screen: In-game -->
+<div id="screenGame" style="display:none">
+  <div id="statusBar2" style="font-size:0.8rem;color:#94a3b8;margin-bottom:0.5rem;display:flex;gap:0.5rem;align-items:center">
+    <span class="dot online" id="connDot2"></span><span id="connText2">Connected</span>
+    <span style="flex:1"></span>
+    <span id="phaseBadge" class="badge badge-playing">playing</span>
+  </div>
+
+  <div class="card" style="text-align:center">
+    <h2>Current Number</h2>
+    <div id="currentNum">—</div>
+    <div id="lastNums"></div>
+  </div>
+
+  <div class="card">
+    <h2>Your Ticket</h2>
+    <div id="ticketGrid" class="ticket-grid"></div>
+  </div>
+
+  <div class="card">
+    <h2>Claim a Prize</h2>
+    <div id="prizeWrap"></div>
+  </div>
+
+  <div class="card">
+    <h2>Number Board</h2>
+    <div id="miniBoard" class="mini-board"></div>
+  </div>
+</div>
+
+<script>
+// ── State ─────────────────────────────────────────────────────────────────────
+let ws, myPlayerId, myGameId, myName;
+let ticket = null, marked = new Set(), calledSet = new Set();
+let pendingClaims = new Set(), gamePhase = 'lobby';
+let selectedGameId = null, selectedGameName = null;
+
+const PRIZE_NAMES = {
+  earlyFive:'Early Five', topLine:'Top Line', middleLine:'Middle Line',
+  bottomLine:'Bottom Line', corners:'Corners', fullHouse:'Full House',
+};
+const PRIZE_ORDER = ['earlyFive','topLine','middleLine','bottomLine','corners','fullHouse'];
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+initMiniBoard();
+connectWS();
+
+// Check localStorage for previous session
+function checkRejoin(gameId) {
+  try {
+    const stored = JSON.parse(localStorage.getItem('tambola_session') || 'null');
+    if (stored && stored.gameId === gameId) return stored;
+  } catch(e) {}
+  return null;
+}
+
+function connectWS() {
+  const host = location.hostname || 'localhost';
+  ws = new WebSocket(`ws://${host}:3000/ws`);
+  ws.onopen = () => {
+    setConn(true);
+    send({ type: 'listGames' });
+  };
+  ws.onmessage = e => handleMsg(JSON.parse(e.data));
+  ws.onclose = () => {
+    setConn(false);
+    setTimeout(connectWS, 2000);
+  };
+  ws.onerror = () => {};
+}
+
+function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+function setConn(online) {
+  ['connDot','connDot2'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.className = 'dot ' + (online ? 'online' : 'offline'); }
+  });
+  ['connText','connText2'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = online ? 'Connected' : 'Reconnecting…';
+  });
+}
+
+// ── Screens ───────────────────────────────────────────────────────────────────
+function showScreen(id) {
+  ['screenList','screenJoin','screenLobby','screenGame'].forEach(s =>
+    document.getElementById(s).style.display = s === id ? '' : 'none'
+  );
+}
+function showList() { send({ type: 'listGames' }); showScreen('screenList'); }
+
+function selectGame(gid, gname) {
+  selectedGameId = gid; selectedGameName = gname;
+  // Check for existing session
+  const session = checkRejoin(gid);
+  if (session) {
+    myGameId = gid; myPlayerId = session.playerId; myName = session.name;
+    send({ type: 'rejoinGame', gameId: gid, playerId: session.playerId, name: session.name });
+    return;
+  }
+  document.getElementById('joinGameName').textContent = gname;
+  document.getElementById('joinError').textContent = '';
+  document.getElementById('nicknameInput').value = '';
+  showScreen('screenJoin');
+}
+
+function doJoin() {
+  const name = document.getElementById('nicknameInput').value.trim();
+  if (!name) { document.getElementById('joinError').textContent = 'Enter a nickname'; return; }
+  myName = name; myGameId = selectedGameId;
+  send({ type: 'joinGame', gameId: selectedGameId, name });
+}
+
+// ── Message handler ───────────────────────────────────────────────────────────
+function handleMsg(msg) {
+  switch (msg.type) {
+    case 'gameList':
+      renderGameList(msg.games);
+      break;
+
+    case 'joined':
+    case 'rejoined':
+      myPlayerId = msg.playerId; myGameId = msg.gameId; myName = msg.name;
+      localStorage.setItem('tambola_session', JSON.stringify({ gameId: myGameId, playerId: myPlayerId, name: myName }));
+      showScreen('screenLobby');
+      break;
+
+    case 'joinError':
+      document.getElementById('joinError').textContent = msg.reason;
+      break;
+
+    case 'ticketAssigned':
+      ticket = msg.ticket;
+      renderTicket();
+      break;
+
+    case 'playerStateUpdate':
+      applyFullState(msg.state);
+      break;
+
+    case 'gameStarted':
+      gamePhase = 'playing';
+      showScreen('screenGame');
+      renderTicket();
+      renderPrizes({});
+      break;
+
+    case 'gamePaused':
+      gamePhase = 'paused';
+      document.getElementById('phaseBadge').textContent = 'paused';
+      document.getElementById('phaseBadge').className = 'badge badge-paused';
+      showToast('Game paused');
+      break;
+
+    case 'gameResumed':
+      gamePhase = 'playing';
+      document.getElementById('phaseBadge').textContent = 'playing';
+      document.getElementById('phaseBadge').className = 'badge badge-playing';
+      break;
+
+    case 'numberCalled': {
+      const num = msg.number;
+      calledSet.add(num);
+      animateNumber(num, msg.calledNumbers);
+      updateMiniBoard();
+      refreshTicketCells();
+      break;
+    }
+
+    case 'claimPending':
+      pendingClaims.add(msg.prizeKey);
+      renderPrizes(null);
+      break;
+
+    case 'claimRejected':
+      pendingClaims.delete(msg.prizeKey);
+      renderPrizes(null);
+      showToast(`❌ ${msg.reason}`, '#ef4444');
+      break;
+
+    case 'prizeClaimed':
+      pendingClaims.delete(msg.prizeKey);
+      showToast(`🎉 ${msg.playerName} won ${msg.prizeName}!`, '#10b981');
+      if (msg.prizeKey === 'fullHouse') launchConfetti();
+      break;
+
+    case 'gameEnded':
+      gamePhase = 'ended';
+      document.getElementById('phaseBadge').textContent = 'ended';
+      document.getElementById('phaseBadge').className = 'badge';
+      document.getElementById('phaseBadge').style.background = '#ef4444';
+      showToast(`Game ended: ${msg.reason}`, '#ef4444');
+      break;
+
+    case 'gameReset':
+      ticket = null; marked.clear(); calledSet.clear(); pendingClaims.clear();
+      gamePhase = 'lobby';
+      localStorage.removeItem('tambola_session');
+      showScreen('screenLobby');
+      break;
+
+    case 'kicked':
+    case 'banned':
+      localStorage.removeItem('tambola_session');
+      alert(msg.reason);
+      location.reload();
+      break;
+  }
+}
+
+function applyFullState(s) {
+  gamePhase = s.phase;
+  calledSet = new Set(s.calledNumbers || []);
+  if (s.ticket) ticket = s.ticket;
+  if (s.marked) marked = new Set(s.marked);
+  if (s.pendingClaims) pendingClaims = new Set(s.pendingClaims);
+
+  if (s.phase === 'playing' || s.phase === 'paused' || s.phase === 'ended') {
+    showScreen('screenGame');
+    renderTicket();
+    if (s.calledNumbers && s.calledNumbers.length) {
+      const cur = s.currentNumber;
+      if (cur) {
+        document.getElementById('currentNum').textContent = cur;
+        const last5 = [...s.calledNumbers].slice(-5).reverse().filter(n => n !== cur);
+        document.getElementById('lastNums').innerHTML = last5.map(n =>
+          `<span class="last-num">${n}</span>`).join('');
+      }
+    }
+    updateMiniBoard();
+    renderPrizes(s.prizes);
+    const badge = document.getElementById('phaseBadge');
+    badge.textContent = s.phase;
+    badge.className = `badge badge-${s.phase}`;
+  } else {
+    showScreen('screenLobby');
+  }
+}
+
+// ── Render ────────────────────────────────────────────────────────────────────
+function renderGameList(games) {
+  const div = document.getElementById('gameList');
+  if (!games || games.length === 0) {
+    div.innerHTML = '<div style="color:#94a3b8;font-size:0.85rem">No games available. Ask host for IP.</div>';
+    return;
+  }
+  div.innerHTML = games.map(g => `
+    <div class="game-item" onclick="selectGame('${esc(g.gameId)}','${esc(g.name)}')">
+      <div class="game-name">${esc(g.name)}</div>
+      <div class="game-meta">
+        ${g.playerCount} player${g.playerCount !== 1 ? 's' : ''} &nbsp;
+        <span class="badge badge-${g.phase}">${g.phase}</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderTicket() {
+  const grid = document.getElementById('ticketGrid');
+  if (!ticket) { grid.innerHTML = '<div style="color:#94a3b8;font-size:0.85rem">Waiting for ticket…</div>'; return; }
+  grid.innerHTML = ticket.flatMap((row, r) =>
+    row.map((n, c) => {
+      if (n === 0) return `<div class="tic blank"></div>`;
+      const isCalled  = calledSet.has(n);
+      const isMarked  = marked.has(n);
+      const cls = ['tic', isCalled && !isMarked ? 'called' : '', isMarked ? 'marked' : ''].filter(Boolean).join(' ');
+      return `<div class="${cls}" onclick="toggleMark(${n})">${n}</div>`;
+    })
+  ).join('');
+}
+
+function refreshTicketCells() {
+  renderTicket();
+}
+
+function renderPrizes(prizes) {
+  const wrap = document.getElementById('prizeWrap');
+  wrap.innerHTML = PRIZE_ORDER.map(key => {
+    const isPending = pendingClaims.has(key);
+    const isClaimed = prizes && prizes[key] && prizes[key].claimed;
+    const winner    = prizes && prizes[key] && prizes[key].winnerName;
+    let cls = 'prize-btn';
+    let label = PRIZE_NAMES[key];
+    let onclick = `claimPrize('${key}')`;
+    if (isClaimed) { cls += ' claimed'; label += ` (${esc(winner)})`; onclick = ''; }
+    else if (isPending) { cls += ' pending'; label += ' (pending…)'; onclick = ''; }
+    return `<button class="${cls}" ${onclick ? `onclick="${onclick}"` : ''}>${label}</button>`;
+  }).join('');
+}
+
+function toggleMark(n) {
+  // Spec §5.5: "Players can tap to mark/unmark any number on their ticket at any time"
+  if (marked.has(n)) {
+    marked.delete(n);
+    send({ type: 'unmarkNumber', gameId: myGameId, number: n });
+  } else {
+    marked.add(n);
+    send({ type: 'markNumber', gameId: myGameId, number: n });
+  }
+  renderTicket();
+}
+
+function claimPrize(key) {
+  if (pendingClaims.has(key)) return;
+  send({ type: 'claimPrize', gameId: myGameId, prizeKey: key });
+}
+
+// ── Number animation ──────────────────────────────────────────────────────────
+function animateNumber(num, allCalled) {
+  const el = document.getElementById('currentNum');
+  el.textContent = num;
+  el.style.animation = 'none';
+  requestAnimationFrame(() => { el.style.animation = ''; });
+
+  const last5 = [...allCalled].slice(-6, -1).reverse();
+  document.getElementById('lastNums').innerHTML = last5.map(n =>
+    `<span class="last-num">${n}</span>`).join('');
+}
+
+// ── Mini board ────────────────────────────────────────────────────────────────
+function initMiniBoard() {
+  const board = document.getElementById('miniBoard');
+  if (!board) return;
+  board.innerHTML = '';
+  for (let i = 1; i <= 90; i++) {
+    const d = document.createElement('div');
+    d.className = 'mc'; d.id = `mc-${i}`; d.textContent = i;
+    board.appendChild(d);
+  }
+}
+function updateMiniBoard() {
+  for (let i = 1; i <= 90; i++) {
+    const el = document.getElementById(`mc-${i}`);
+    if (el) el.className = 'mc' + (calledSet.has(i) ? ' called' : '');
+  }
+}
+
+// ── Toast ─────────────────────────────────────────────────────────────────────
+let toastTimer;
+function showToast(msg, color = '#10b981') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.background = color;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
+}
+
+// ── Confetti ──────────────────────────────────────────────────────────────────
+function launchConfetti() {
+  const canvas = document.getElementById('confetti');
+  const ctx = canvas.getContext('2d');
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  const particles = Array.from({length: 120}, () => ({
+    x: Math.random() * canvas.width,
+    y: -10,
+    vx: (Math.random() - 0.5) * 4,
+    vy: Math.random() * 3 + 2,
+    color: ['#f59e0b','#10b981','#ef4444','#3b82f6','#8b5cf6'][Math.floor(Math.random()*5)],
+    size: Math.random() * 8 + 4,
+    rot: Math.random() * 360,
+  }));
+  let frame = 0;
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    particles.forEach(p => {
+      p.x += p.vx; p.y += p.vy; p.rot += 5;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot * Math.PI / 180);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.size/2, -p.size/2, p.size, p.size);
+      ctx.restore();
+    });
+    if (++frame < 180) requestAnimationFrame(draw);
+    else ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+  draw();
+}
+
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+</script>
+</body>
+</html>

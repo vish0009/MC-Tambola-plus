@@ -135,13 +135,12 @@ function showRejoin() {
 }
 
 function hostGame() {
-  // On Android via Capacitor, this will trigger the nodejs-mobile plugin
-  // For web preview, just navigate to caller
   if (window.Capacitor && window.Capacitor.isNativePlatform()) {
-    const { NodejsMobile } = window.Capacitor.Plugins;
-    NodejsMobile.startNodeProject().then(() => {
+    const { NodeJS } = window.Capacitor.Plugins;
+    NodeJS.start().then(() => {
       window.location.href = 'http://localhost:3000/caller.html';
     }).catch(err => {
+      console.error('NodeJS start failed:', err);
       window.location.href = '/caller.html';
     });
   } else {

@@ -3,12 +3,12 @@
   "appName": "MC Tambola Plus",
   "webDir": "public",
   "server": {
-    "url": "http://localhost:3000",
     "cleartext": true
   },
   "plugins": {
-    "NodejsMobile": {
-      "nodeDir": "."
+    "CapacitorNodeJS": {
+      "nodeDir": "nodejs",
+      "startMode": "manual"
     }
   }
 }

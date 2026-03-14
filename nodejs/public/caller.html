@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MC Tambola — Host</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: #0f1729;
+  color: #f1f5f9;
+  font-family: system-ui, sans-serif;
+  min-height: 100dvh;
+  padding: 1rem;
+}
+
+/* ── Setup Screen ── */
+#setupScreen {
+  max-width: 420px;
+  margin: 3rem auto;
+  background: #1a2340;
+  border-radius: 1.25rem;
+  padding: 2rem;
+}
+#setupScreen h1 { font-size: 1.5rem; color: #f59e0b; margin-bottom: 1.5rem; }
+label { display: block; font-size: 0.85rem; color: #94a3b8; margin-bottom: 0.25rem; margin-top: 1rem; }
+input[type=text], input[type=number], input[type=password] {
+  width: 100%;
+  padding: 0.75rem 1rem;
+  background: #0f1729;
+  border: 2px solid #2d3a5c;
+  border-radius: 0.75rem;
+  color: #f1f5f9;
+  font-size: 1rem;
+  outline: none;
+}
+input:focus { border-color: #f59e0b; }
+.btn { display: inline-block; padding: 0.875rem 1.5rem; border: none; border-radius: 0.875rem; font-size: 1rem; font-weight: 700; cursor: pointer; transition: transform 0.1s; }
+.btn:active { transform: scale(0.97); }
+.btn-gold { background: #f59e0b; color: #0f1729; }
+.btn-outline { background: transparent; border: 2px solid #f59e0b; color: #f59e0b; }
+.btn-danger { background: #ef4444; color: #fff; }
+.btn-sm { padding: 0.4rem 0.875rem; font-size: 0.8rem; border-radius: 0.5rem; }
+.error { color: #ef4444; font-size: 0.85rem; margin-top: 0.5rem; min-height: 1.2em; }
+
+/* ── Dashboard ── */
+#dashboard { display: none; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; max-width: 900px; margin: 0 auto; }
+@media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+
+.card { background: #1a2340; border-radius: 1rem; padding: 1.25rem; }
+.card h2 { font-size: 0.9rem; color: #94a3b8; margin-bottom: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; }
+
+/* Current number */
+#currentNumber {
+  font-size: 5rem;
+  font-weight: 900;
+  color: #f59e0b;
+  text-align: center;
+  line-height: 1;
+  animation: pop 0.4s ease;
+}
+@keyframes pop {
+  0% { transform: scale(0.5); opacity: 0; }
+  70% { transform: scale(1.15); }
+  100% { transform: scale(1); opacity: 1; }
+}
+#remainingCount { text-align: center; color: #94a3b8; font-size: 0.85rem; margin-top: 0.25rem; }
+
+/* Controls */
+.controls { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+#speedLabel { color: #94a3b8; font-size: 0.85rem; }
+input[type=range] { width: 100%; accent-color: #f59e0b; margin: 0.5rem 0; }
+
+/* Number board */
+#board { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; }
+.cell {
+  aspect-ratio: 1;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 0.3rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  background: #0f1729;
+  color: #94a3b8;
+  transition: all 0.3s;
+}
+.cell.called {
+  background: #f59e0b;
+  color: #0f1729;
+  box-shadow: 0 0 8px rgba(245,158,11,0.6);
+}
+
+/* Players table */
+#playersTable { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+#playersTable th { color: #94a3b8; text-align: left; padding: 0.25rem 0.5rem; }
+#playersTable td { padding: 0.35rem 0.5rem; border-top: 1px solid #2d3a5c; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.dot.online { background: #10b981; }
+.dot.offline { background: #94a3b8; }
+
+/* Prizes */
+.prize-row { display: flex; justify-content: space-between; align-items: center; padding: 0.4rem 0; border-bottom: 1px solid #2d3a5c; }
+.prize-row:last-child { border-bottom: none; }
+.prize-name { font-size: 0.9rem; }
+.prize-status { font-size: 0.8rem; }
+.prize-status.claimed { color: #10b981; font-weight: 600; }
+.prize-status.unclaimed { color: #94a3b8; }
+
+/* Claim cards */
+.claim-card {
+  background: #1a2340;
+  border: 2px solid #ef4444;
+  border-radius: 0.875rem;
+  padding: 1rem;
+  margin-bottom: 0.75rem;
+  animation: pulse-border 1s ease-in-out infinite;
+}
+@keyframes pulse-border {
+  0%, 100% { border-color: #ef4444; box-shadow: 0 0 0 0 rgba(239,68,68,0.4); }
+  50% { border-color: #f87171; box-shadow: 0 0 0 6px rgba(239,68,68,0); }
+}
+.claim-card h3 { color: #ef4444; font-size: 0.9rem; margin-bottom: 0.5rem; }
+.claim-ticket { display: grid; grid-template-columns: repeat(9, 1fr); gap: 2px; margin: 0.5rem 0; }
+.tc { font-size: 0.65rem; text-align: center; padding: 2px; border-radius: 3px; background: #0f1729; color: #94a3b8; }
+.tc.valid { background: #10b981; color: #fff; font-weight: 700; }
+.tc.blank { background: transparent; color: transparent; }
+.claim-actions { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+
+/* Info bar */
+#infoBar { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin-bottom: 1rem; }
+#ipDisplay { font-size: 0.85rem; color: #94a3b8; }
+#gameIdDisplay { font-size: 0.85rem; color: #f59e0b; font-weight: 700; }
+#phaseDisplay { font-size: 0.8rem; color: #94a3b8; }
+
+.badge {
+  display: inline-block; padding: 0.2rem 0.5rem; border-radius: 0.4rem;
+  font-size: 0.75rem; font-weight: 700; text-transform: uppercase;
+}
+.badge-lobby { background: #2d3a5c; color: #94a3b8; }
+.badge-playing { background: #10b981; color: #fff; }
+.badge-paused { background: #f59e0b; color: #0f1729; }
+.badge-ended { background: #ef4444; color: #fff; }
+</style>
+</head>
+<body>
+
+<!-- Setup Screen -->
+<div id="setupScreen">
+  <h1>🎙️ Host a Game</h1>
+  <label>Game Name</label>
+  <input type="text" id="gameName" placeholder="e.g. Diwali Party" maxlength="30" />
+  <label>PIN (4–8 digits)</label>
+  <input type="password" id="gamePin" placeholder="e.g. 1234" maxlength="8" inputmode="numeric" />
+  <div class="error" id="setupError"></div>
+  <br><br>
+  <button class="btn btn-gold" style="width:100%" onclick="createGame()">Create Game →</button>
+</div>
+
+<!-- Dashboard -->
+<div id="dashboard">
+  <div id="infoBar">
+    <div id="ipDisplay">IP: —</div>
+    <div id="gameIdDisplay">Game: —</div>
+    <div id="phaseDisplay"><span class="badge badge-lobby">lobby</span></div>
+    <div style="flex:1"></div>
+    <button class="btn btn-outline btn-sm" onclick="copyGameId()">Copy ID</button>
+  </div>
+
+  <div class="grid">
+    <!-- Current Number + Controls -->
+    <div class="card">
+      <h2>Current Number</h2>
+      <div id="currentNumber">—</div>
+      <div id="remainingCount">90 remaining</div>
+      <br>
+      <div class="controls">
+        <button id="btnStart"  class="btn btn-gold btn-sm"    onclick="sendCmd('startGame')">▶ Start</button>
+        <button id="btnPause"  class="btn btn-outline btn-sm" onclick="sendCmd('pauseGame')" style="display:none">⏸ Pause</button>
+        <button id="btnResume" class="btn btn-gold btn-sm"    onclick="sendCmd('resumeGame')" style="display:none">▶ Resume</button>
+        <button id="btnCall"   class="btn btn-gold btn-sm"    onclick="sendCmd('callNumber')" style="display:none">🎲 Call</button>
+        <button id="btnEnd"    class="btn btn-danger btn-sm"  onclick="sendCmd('endGame')" style="display:none">■ End</button>
+        <button id="btnReset"  class="btn btn-outline btn-sm" onclick="sendCmd('resetGame')" style="display:none">↺ Reset</button>
+      </div>
+      <br>
+      <label id="speedLabel">Speed: <b id="speedVal">5</b>s</label>
+      <input type="range" id="speedSlider" min="1" max="30" value="5" oninput="onSpeedChange(this.value)" />
+      <div style="display:flex;gap:0.5rem;margin-top:0.5rem">
+        <button id="btnAutoOn"  class="btn btn-gold btn-sm"    onclick="sendCmd('startAuto')" style="display:none">🤖 Auto On</button>
+        <button id="btnAutoOff" class="btn btn-outline btn-sm" onclick="sendCmd('stopAuto')"  style="display:none">🤖 Auto Off</button>
+      </div>
+    </div>
+
+    <!-- Prizes -->
+    <div class="card">
+      <h2>Prizes</h2>
+      <div id="prizesList"></div>
+    </div>
+
+    <!-- Number Board -->
+    <div class="card" style="grid-column: span 2">
+      <h2>Number Board</h2>
+      <div id="board"></div>
+    </div>
+
+    <!-- Players -->
+    <div class="card">
+      <h2>Players (<span id="playerCount">0</span>)</h2>
+      <button class="btn btn-gold btn-sm" style="margin-bottom:0.75rem" onclick="assignAll()">🎫 Assign All Tickets</button>
+      <table id="playersTable">
+        <thead><tr>
+          <th></th><th>Name</th><th>Ticket</th><th>Marked</th><th>Actions</th>
+        </tr></thead>
+        <tbody id="playersTbody"></tbody>
+      </table>
+    </div>
+
+    <!-- Claim Requests -->
+    <div class="card">
+      <h2>Claim Requests</h2>
+      <div id="claimsList"><div style="color:#94a3b8;font-size:0.85rem">No pending claims</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── State ─────────────────────────────────────────────────────────────────────
+let ws, gameId, gamePin, state = null;
+const pendingClaims = []; // { playerId, playerName, prizeKey, prizeName, ticket, serverValidMarked }
+const LOCAL_IP_KEY = 'tambola_local_ip';
+
+const PRIZE_NAMES = {
+  earlyFive:'Early Five', topLine:'Top Line', middleLine:'Middle Line',
+  bottomLine:'Bottom Line', corners:'Corners', fullHouse:'Full House',
+};
+
+// ── Setup ─────────────────────────────────────────────────────────────────────
+// Check URL params for rejoin
+const params = new URLSearchParams(location.search);
+if (params.get('rejoin') && params.get('gameId') && params.get('pin')) {
+  gameId  = params.get('gameId');
+  gamePin = params.get('pin');
+  document.getElementById('setupScreen').style.display = 'none';
+  document.getElementById('dashboard').style.display = 'block';
+  connectWS(() => {
+    send({ type: 'reclaimCaller', gameId, pin: gamePin });
+  });
+}
+
+function createGame() {
+  const name = document.getElementById('gameName').value.trim();
+  const pin  = document.getElementById('gamePin').value.trim();
+  const err  = document.getElementById('setupError');
+  if (!name) { err.textContent = 'Enter a game name'; return; }
+  if (!/^\d{4,8}$/.test(pin)) { err.textContent = 'PIN must be 4–8 digits'; return; }
+  err.textContent = '';
+  gamePin = pin;
+  connectWS(() => send({ type: 'createGame', name, pin }));
+}
+
+function connectWS(onOpen) {
+  const host = location.hostname || 'localhost';
+  ws = new WebSocket(`ws://${host}:3000/ws`);
+  ws.onopen  = () => { onOpen && onOpen(); };
+  ws.onmessage = e => handleMsg(JSON.parse(e.data));
+  ws.onclose = () => setTimeout(reconnect, 2000);
+  ws.onerror = () => {};
+}
+
+function reconnect() {
+  if (!gameId || !gamePin) return;
+  connectWS(() => send({ type: 'reclaimCaller', gameId, pin: gamePin }));
+}
+
+function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+function sendCmd(type) { send({ type, gameId }); }
+
+// ── Message handler ───────────────────────────────────────────────────────────
+function handleMsg(msg) {
+  switch (msg.type) {
+    case 'gameCreated':
+      gameId = msg.gameId;
+      document.getElementById('setupScreen').style.display = 'none';
+      document.getElementById('dashboard').style.display = 'block';
+      initBoard();
+      send({ type: 'getState', gameId });
+      updateLocalIP();
+      break;
+    case 'stateUpdate':
+      state = msg.state;
+      renderDashboard();
+      break;
+    case 'nameConflict':
+      document.getElementById('setupError').textContent = msg.reason;
+      break;
+    case 'reclaimError':
+      // Show in a visible place even when setup screen is hidden (rejoin flow)
+      alert(`Rejoin failed: ${msg.reason}`);
+      break;
+    case 'claimRequest':
+      pendingClaims.push(msg);
+      renderClaims();
+      break;
+    case 'claimInvalid':
+      // Already handled by claimRequest not appearing — just log
+      console.warn('Invalid claim:', msg);
+      break;
+  }
+}
+
+// ── Board ─────────────────────────────────────────────────────────────────────
+function initBoard() {
+  const board = document.getElementById('board');
+  board.innerHTML = '';
+  for (let i = 1; i <= 90; i++) {
+    const d = document.createElement('div');
+    d.className = 'cell';
+    d.id = `cell-${i}`;
+    d.textContent = i;
+    board.appendChild(d);
+  }
+}
+
+// ── Render ────────────────────────────────────────────────────────────────────
+function renderDashboard() {
+  if (!state) return;
+  const { phase, calledNumbers, currentNumber, remaining, speed, autoMode, prizes, players } = state;
+
+  // Info bar
+  document.getElementById('gameIdDisplay').textContent = `Game: ${gameId}`;
+  const badge = document.getElementById('phaseDisplay');
+  badge.innerHTML = `<span class="badge badge-${phase}">${phase}</span>`;
+
+  // Current number
+  const cn = document.getElementById('currentNumber');
+  if (currentNumber && currentNumber !== Number(cn.dataset.last)) {
+    cn.dataset.last = currentNumber;
+    cn.textContent = currentNumber;
+    cn.style.animation = 'none';
+    requestAnimationFrame(() => { cn.style.animation = ''; });
+  } else if (!currentNumber) {
+    cn.textContent = '—';
+  }
+  document.getElementById('remainingCount').textContent = `${remaining} remaining`;
+
+  // Speed slider
+  document.getElementById('speedSlider').value = speed;
+  document.getElementById('speedVal').textContent = speed;
+
+  // Buttons
+  const show = id => document.getElementById(id).style.display = '';
+  const hide = id => document.getElementById(id).style.display = 'none';
+  hide('btnStart'); hide('btnPause'); hide('btnResume'); hide('btnCall');
+  hide('btnEnd'); hide('btnReset'); hide('btnAutoOn'); hide('btnAutoOff');
+  if (phase === 'lobby') { show('btnStart'); }
+  if (phase === 'playing') {
+    show('btnPause'); show('btnCall'); show('btnEnd');
+    autoMode ? show('btnAutoOff') : show('btnAutoOn');
+  }
+  if (phase === 'paused') { show('btnResume'); show('btnEnd'); }
+  if (phase === 'ended') { show('btnReset'); }
+
+  // Board
+  if (calledNumbers) {
+    const calledSet = new Set(calledNumbers);
+    for (let i = 1; i <= 90; i++) {
+      const cell = document.getElementById(`cell-${i}`);
+      if (cell) cell.className = 'cell' + (calledSet.has(i) ? ' called' : '');
+    }
+  }
+
+  // Prizes
+  const prizeDiv = document.getElementById('prizesList');
+  prizeDiv.innerHTML = Object.entries(prizes).map(([key, val]) => `
+    <div class="prize-row">
+      <span class="prize-name">${PRIZE_NAMES[key]}</span>
+      <span class="prize-status ${val.claimed ? 'claimed' : 'unclaimed'}">
+        ${val.claimed ? `✓ ${val.winnerName}` : 'Unclaimed'}
+      </span>
+    </div>
+  `).join('');
+
+  // Players
+  document.getElementById('playerCount').textContent = players.length;
+  const tbody = document.getElementById('playersTbody');
+  tbody.innerHTML = players.map(p => `
+    <tr>
+      <td><span class="dot ${p.connected ? 'online' : 'offline'}"></span></td>
+      <td>${esc(p.name)}</td>
+      <td>${p.hasTicket ? '✓' : '—'}</td>
+      <td>${p.markedCount}</td>
+      <td>
+        ${phase === 'lobby' ? `<button class="btn btn-outline btn-sm" onclick="assignTicket(${p.playerId})">🎫</button>` : ''}
+        <button class="btn btn-sm" style="background:#2d3a5c;color:#f1f5f9" onclick="kickPlayer(${p.playerId})">Kick</button>
+        <button class="btn btn-danger btn-sm" onclick="banPlayer(${p.playerId})">Ban</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function renderClaims() {
+  const div = document.getElementById('claimsList');
+  if (pendingClaims.length === 0) {
+    div.innerHTML = '<div style="color:#94a3b8;font-size:0.85rem">No pending claims</div>';
+    return;
+  }
+  div.innerHTML = pendingClaims.map((c, idx) => {
+    const validSet = new Set(c.serverValidMarked || []);
+    const ticketHTML = c.ticket ? c.ticket.map(row =>
+      row.map(n => n === 0
+        ? `<div class="tc blank">·</div>`
+        : `<div class="tc ${validSet.has(n) ? 'valid' : ''}">${n}</div>`
+      ).join('')
+    ).join('') : '';
+    return `
+      <div class="claim-card">
+        <h3>🔔 ${esc(c.playerName)} claims ${c.prizeName}</h3>
+        <div class="claim-ticket">${ticketHTML}</div>
+        <div class="claim-actions">
+          <button class="btn btn-gold btn-sm" onclick="approveClaim(${idx})">✓ Approve</button>
+          <button class="btn btn-danger btn-sm" onclick="rejectClaim(${idx})">✗ Reject</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// ── Actions ───────────────────────────────────────────────────────────────────
+function onSpeedChange(val) {
+  document.getElementById('speedVal').textContent = val;
+  send({ type: 'setSpeed', gameId, speed: parseInt(val) });
+}
+function assignTicket(playerId) { send({ type: 'assignTicket', gameId, playerId }); }
+function assignAll()            { send({ type: 'assignAllTickets', gameId }); }
+function kickPlayer(playerId)   { if(confirm('Kick this player?')) send({ type: 'kickPlayer', gameId, playerId }); }
+function banPlayer(playerId)    { if(confirm('Ban this player?')) send({ type: 'banPlayer', gameId, playerId }); }
+function copyGameId()           { navigator.clipboard?.writeText(gameId); }
+
+function approveClaim(idx) {
+  const c = pendingClaims[idx];
+  send({ type: 'approveClaim', gameId, playerId: c.playerId, prizeKey: c.prizeKey });
+  pendingClaims.splice(idx, 1);
+  renderClaims();
+}
+function rejectClaim(idx) {
+  const c = pendingClaims[idx];
+  send({ type: 'rejectClaim', gameId, playerId: c.playerId, prizeKey: c.prizeKey });
+  pendingClaims.splice(idx, 1);
+  renderClaims();
+}
+
+function updateLocalIP() {
+  // On native, ask Node.js for the IP via Capacitor bridge
+  if (window.Capacitor) {
+    // IP will come from NodejsMobile message or we just show hostname
+  }
+  fetch('/api/ip').then(r => r.json()).then(d => {
+    document.getElementById('ipDisplay').textContent = `IP: ${d.ip}`;
+  }).catch(() => {
+    document.getElementById('ipDisplay').textContent = `IP: ${location.hostname}`;
+  });
+}
+
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "name": "tambola-node",
+  "version": "1.0.0",
+  "description": "Tambola Node.js server for Android embedding",
+  "main": "server.js"
+}
