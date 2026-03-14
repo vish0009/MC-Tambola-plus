@@ -40,6 +40,10 @@ function getMime(filePath) {
   return MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
 }
 
+// ─── Persistence stubs (implemented in Task 3) ────────────────────────────────
+function saveState() { /* implemented in Task 3 */ }
+function loadState() { /* implemented in Task 3 */ }
+
 // ─── HTTP request handler ─────────────────────────────────────────────────────
 function handleHTTP(req, res) {
   // /api/ip endpoint
@@ -57,11 +61,11 @@ function handleHTTP(req, res) {
   const filePath = path.join(PUBLIC_DIR, urlPath);
   // Prevent directory traversal
   if (!filePath.startsWith(PUBLIC_DIR)) {
-    res.writeHead(403); res.end('Forbidden'); return;
+    res.writeHead(403, { 'Content-Type': 'text/plain' }); res.end('Forbidden'); return;
   }
 
   fs.readFile(filePath, (err, data) => {
-    if (err) { res.writeHead(404); res.end('Not found'); return; }
+    if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('Not found'); return; }
     res.writeHead(200, { 'Content-Type': getMime(filePath) });
     res.end(data);
   });
@@ -90,4 +94,4 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`╚══════════════════════════════════╝\n`);
 });
 
-module.exports = { games, getLocalIP, getMime }; // for test.js
+module.exports = { games, getLocalIP, getMime, saveState, loadState }; // for test.js
