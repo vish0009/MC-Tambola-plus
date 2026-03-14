@@ -153,14 +153,83 @@ process.on('unhandledRejection', (reason) => {
   saveState();
 });
 
-// ─── Start ────────────────────────────────────────────────────────────────────
-loadState();
-server.listen(PORT, '0.0.0.0', () => {
-  const ip = getLocalIP();
-  console.log(`\n╔══════════════════════════════════╗`);
-  console.log(`║  MC Tambola Plus — Server Ready  ║`);
-  console.log(`║  Local: http://${ip}:${PORT}  ║`);
-  console.log(`╚══════════════════════════════════╝\n`);
-});
+// ─── Ticket Generation ────────────────────────────────────────────────────────
+function range(a, b) {
+  const r = [];
+  for (let i = a; i <= b; i++) r.push(i);
+  return r;
+}
 
-module.exports = { games, getLocalIP, getMime, saveState, loadState, serializeGames }; // for test.js
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+const COLUMN_RANGES = [
+  range(1,9), range(10,19), range(20,29), range(30,39), range(40,49),
+  range(50,59), range(60,69), range(70,79), range(80,90),
+];
+
+function generateTicket() {
+  const MAX_RETRIES = 100;
+  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+    const grid = Array.from({length: 3}, () => new Array(9).fill(0));
+    const rowRemaining = [5, 5, 5];
+
+    // Step 1: column counts (each 1-3, sum = 15)
+    const counts = new Array(9).fill(1);
+    let added = 0;
+    let safetyLoops = 0;
+    while (added < 6 && safetyLoops++ < 1000) {
+      const c = Math.floor(Math.random() * 9);
+      if (counts[c] < 3) { counts[c]++; added++; }
+    }
+
+    // Step 2 & 3: assign rows and fill numbers
+    let success = true;
+    for (let c = 0; c < 9; c++) {
+      const availableRows = [0, 1, 2].filter(r => rowRemaining[r] > 0);
+      if (availableRows.length < counts[c]) { success = false; break; }
+      const assignedRows = shuffle(availableRows).slice(0, counts[c]);
+      assignedRows.forEach(r => rowRemaining[r]--);
+
+      const colPool = shuffle(COLUMN_RANGES[c]);
+      const chosen = colPool.slice(0, counts[c]).sort((a, b) => a - b);
+      assignedRows.sort((a, b) => a - b);
+      for (let i = 0; i < counts[c]; i++) {
+        grid[assignedRows[i]][c] = chosen[i];
+      }
+    }
+
+    if (!success || rowRemaining.some(r => r !== 0)) continue;
+
+    // Step 4: sort each column top-to-bottom
+    for (let c = 0; c < 9; c++) {
+      const nums = [0,1,2].map(r => grid[r][c]).filter(n => n !== 0).sort((a,b) => a-b);
+      let idx = 0;
+      for (let r = 0; r < 3; r++) {
+        if (grid[r][c] !== 0) grid[r][c] = nums[idx++];
+      }
+    }
+    return grid;
+  }
+  throw new Error('Ticket generation failed after MAX_RETRIES');
+}
+
+// ─── Start (only when run directly, not when required by tests) ───────────────
+if (require.main === module) {
+  loadState();
+  server.listen(PORT, '0.0.0.0', () => {
+    const ip = getLocalIP();
+    console.log(`\n╔══════════════════════════════════╗`);
+    console.log(`║  MC Tambola Plus — Server Ready  ║`);
+    console.log(`║  Local: http://${ip}:${PORT}  ║`);
+    console.log(`╚══════════════════════════════════╝\n`);
+  });
+}
+
+module.exports = { games, getLocalIP, getMime, saveState, loadState, serializeGames, generateTicket }; // for test.js
