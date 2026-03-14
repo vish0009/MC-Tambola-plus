@@ -1,1 +1,168 @@
-<!DOCTYPE html><html><body><p>placeholder</p></body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>MC Tambola Plus</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100dvh;
+    background: #0f1729;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: system-ui, sans-serif;
+    color: #f1f5f9;
+    padding: 2rem;
+  }
+  .logo {
+    font-size: 2.8rem;
+    font-weight: 900;
+    letter-spacing: -1px;
+    color: #f59e0b;
+    margin-bottom: 0.25rem;
+    text-align: center;
+  }
+  .tagline {
+    color: #94a3b8;
+    font-size: 0.95rem;
+    margin-bottom: 3rem;
+    text-align: center;
+  }
+  .btn {
+    display: block;
+    width: 100%;
+    max-width: 320px;
+    padding: 1.25rem 2rem;
+    font-size: 1.25rem;
+    font-weight: 700;
+    border: none;
+    border-radius: 1rem;
+    cursor: pointer;
+    transition: transform 0.1s, box-shadow 0.1s;
+    margin-bottom: 1rem;
+    text-align: center;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn-host {
+    background: #f59e0b;
+    color: #0f1729;
+    box-shadow: 0 4px 24px rgba(245,158,11,0.4);
+  }
+  .btn-join {
+    background: #1a2340;
+    color: #f1f5f9;
+    border: 2px solid #f59e0b;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.3);
+  }
+  .divider { color: #94a3b8; margin: 0.5rem 0 1.25rem; font-size: 0.85rem; }
+  .rejoin-link {
+    background: none; border: none; color: #94a3b8;
+    font-size: 0.85rem; cursor: pointer; text-decoration: underline; margin-top: 1rem;
+  }
+  .ip-section {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    max-width: 320px;
+  }
+  .ip-section.visible { display: flex; }
+  input[type=text], input[type=number] {
+    width: 100%;
+    padding: 0.875rem 1rem;
+    border-radius: 0.75rem;
+    border: 2px solid #2d3a5c;
+    background: #1a2340;
+    color: #f1f5f9;
+    font-size: 1rem;
+    margin-bottom: 0.75rem;
+    outline: none;
+  }
+  input:focus { border-color: #f59e0b; }
+  .error { color: #ef4444; font-size: 0.85rem; margin-top: 0.25rem; min-height: 1.2em; }
+  .back-link { background: none; border: none; color: #94a3b8; cursor: pointer; font-size: 0.85rem; margin-top: 0.75rem; }
+</style>
+</head>
+<body>
+<div class="logo">🎱 MC Tambola</div>
+<div class="tagline">Multiplayer Housie for your phone</div>
+
+<!-- Main buttons -->
+<div id="mainMenu">
+  <button class="btn btn-host" onclick="hostGame()">🎙️ Host Game</button>
+  <div class="divider">— or —</div>
+  <button class="btn btn-join" onclick="showJoin()">📱 Join Game</button>
+  <button class="rejoin-link" onclick="showRejoin()">Rejoin existing hosted game</button>
+</div>
+
+<!-- Join section: enter IP -->
+<div class="ip-section" id="joinSection">
+  <input type="text" id="ipInput" placeholder="Host IP address (e.g. 192.168.1.5)" inputmode="decimal" />
+  <div class="error" id="ipError"></div>
+  <button class="btn btn-join" onclick="connectToHost()">Connect</button>
+  <button class="back-link" onclick="showMain()">← Back</button>
+</div>
+
+<!-- Rejoin section -->
+<div class="ip-section" id="rejoinSection">
+  <input type="text" id="rejoinIp" placeholder="Host IP address" inputmode="decimal" />
+  <input type="text" id="rejoinGameId" placeholder="Game ID" style="text-transform:uppercase" />
+  <input type="text" id="rejoinPin" placeholder="Host PIN (4–8 digits)" inputmode="numeric" />
+  <div class="error" id="rejoinError"></div>
+  <button class="btn btn-host" onclick="doRejoinCaller()">Rejoin as Host</button>
+  <button class="back-link" onclick="showMain()">← Back</button>
+</div>
+
+<script>
+function showMain() {
+  document.getElementById('mainMenu').style.display = '';
+  document.getElementById('joinSection').classList.remove('visible');
+  document.getElementById('rejoinSection').classList.remove('visible');
+}
+function showJoin() {
+  document.getElementById('mainMenu').style.display = 'none';
+  document.getElementById('joinSection').classList.add('visible');
+  document.getElementById('ipInput').focus();
+}
+function showRejoin() {
+  document.getElementById('mainMenu').style.display = 'none';
+  document.getElementById('rejoinSection').classList.add('visible');
+}
+
+function hostGame() {
+  // On Android via Capacitor, this will trigger the nodejs-mobile plugin
+  // For web preview, just navigate to caller
+  if (window.Capacitor && window.Capacitor.isNativePlatform()) {
+    const { NodejsMobile } = window.Capacitor.Plugins;
+    NodejsMobile.startNodeProject().then(() => {
+      window.location.href = 'http://localhost:3000/caller.html';
+    }).catch(err => {
+      window.location.href = '/caller.html';
+    });
+  } else {
+    window.location.href = '/caller.html';
+  }
+}
+
+function connectToHost() {
+  const ip = document.getElementById('ipInput').value.trim();
+  if (!ip) { document.getElementById('ipError').textContent = 'Enter an IP address'; return; }
+  document.getElementById('ipError').textContent = '';
+  window.location.href = `http://${ip}:3000/index.html`;
+}
+
+function doRejoinCaller() {
+  const ip = document.getElementById('rejoinIp').value.trim();
+  const gid = document.getElementById('rejoinGameId').value.trim().toUpperCase();
+  const pin = document.getElementById('rejoinPin').value.trim();
+  const err = document.getElementById('rejoinError');
+  if (!ip || !gid || !pin) { err.textContent = 'All fields required'; return; }
+  err.textContent = '';
+  window.location.href = `http://${ip}:3000/caller.html?gameId=${gid}&pin=${encodeURIComponent(pin)}&rejoin=1`;
+}
+</script>
+</body>
+</html>
