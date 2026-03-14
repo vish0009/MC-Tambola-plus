@@ -409,13 +409,7 @@ function renderTicket() {
 }
 
 function refreshTicketCells() {
-  if (!ticket) return;
-  ticket.forEach((row, r) => row.forEach((n, c) => {
-    if (n === 0) return;
-    const cells = document.querySelectorAll(`#ticketGrid .tic:not(.blank)`);
-    // Re-render is simpler for this small grid
-  }));
-  renderTicket(); // just re-render (fast enough for 27 cells)
+  renderTicket();
 }
 
 function renderPrizes(prizes) {
@@ -427,7 +421,7 @@ function renderPrizes(prizes) {
     let cls = 'prize-btn';
     let label = PRIZE_NAMES[key];
     let onclick = `claimPrize('${key}')`;
-    if (isClaimed) { cls += ' claimed'; label += ` (${winner})`; onclick = ''; }
+    if (isClaimed) { cls += ' claimed'; label += ` (${esc(winner)})`; onclick = ''; }
     else if (isPending) { cls += ' pending'; label += ' (pending…)'; onclick = ''; }
     return `<button class="${cls}" ${onclick ? `onclick="${onclick}"` : ''}>${label}</button>`;
   }).join('');
