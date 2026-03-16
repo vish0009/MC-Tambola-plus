@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Runtime state
+gamestate.json
+gamestate.json.tmp
+
+# IDE / editor
+.idea/
+android/.idea/
+*.iml
+.vscode/
+
+# Claude / Superpowers tooling
+.claude/
+.superpowers/
+docs/
+
+# Android build outputs
+android/app/build/
+android/build/
+android/.gradle/
+android/app/src/main/assets/
+
+# OS
+.DS_Store
+Thumbs.db

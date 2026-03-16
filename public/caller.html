@@ -144,9 +144,17 @@ input[type=range] { width: 100%; accent-color: #f59e0b; margin: 0.5rem 0; }
 </head>
 <body>
 
+<!-- Debug panel (always visible until WS connects) -->
+<div id="debugPanel" style="background:#1a1a2e;border:1px solid #f59e0b;border-radius:0.5rem;padding:0.75rem;margin-bottom:1rem;font-size:0.75rem;font-family:monospace;color:#94a3b8;">
+  <div>URL: <span id="dbgUrl" style="color:#f59e0b"></span></div>
+  <div>WS: <span id="dbgWs" style="color:#ef4444">not connected</span></div>
+  <div id="dbgErr" style="color:#ef4444;margin-top:0.25rem"></div>
+</div>
+
 <!-- Setup Screen -->
 <div id="setupScreen">
   <h1>🎙️ Host a Game</h1>
+  <button onclick="history.back()" style="background:none;border:none;color:#94a3b8;font-size:0.85rem;cursor:pointer;padding:0;margin-bottom:1rem;">← Back</button>
   <label>Game Name</label>
   <input type="text" id="gameName" placeholder="e.g. Diwali Party" maxlength="30" />
   <label>PIN (4–8 digits)</label>
@@ -159,11 +167,14 @@ input[type=range] { width: 100%; accent-color: #f59e0b; margin: 0.5rem 0; }
 <!-- Dashboard -->
 <div id="dashboard">
   <div id="infoBar">
-    <div id="ipDisplay">IP: —</div>
-    <div id="gameIdDisplay">Game: —</div>
+    <div id="ipDisplay" style="font-size:0.8rem;color:#94a3b8">Players connect to: —</div>
+    <div id="gameIdDisplay" style="font-size:0.8rem;color:#f59e0b;font-weight:700">Game: —</div>
     <div id="phaseDisplay"><span class="badge badge-lobby">lobby</span></div>
     <div style="flex:1"></div>
-    <button class="btn btn-outline btn-sm" onclick="copyGameId()">Copy ID</button>
+    <button id="copyIPBtn" class="btn btn-outline btn-sm" onclick="copyIP()">📋 Copy IP</button>
+    <button class="btn btn-outline btn-sm" onclick="copyCastUrl()" id="castBtn" style="margin-left:0.5rem">📺 Cast URL</button>
+    <button class="btn btn-danger btn-sm" onclick="deleteGame()" style="margin-left:0.5rem">🗑 Delete</button>
+    <button class="btn btn-outline btn-sm" onclick="exitToMenu()" style="margin-left:0.5rem">← Menu</button>
   </div>
 
   <div class="grid">
@@ -224,7 +235,7 @@ input[type=range] { width: 100%; accent-color: #f59e0b; margin: 0.5rem 0; }
 
 <script>
 // ── State ─────────────────────────────────────────────────────────────────────
-let ws, gameId, gamePin, state = null;
+let ws, gameId, gamePin, state = null, localIP = '';
 const pendingClaims = []; // { playerId, playerName, prizeKey, prizeName, ticket, serverValidMarked }
 const LOCAL_IP_KEY = 'tambola_local_ip';
 
@@ -232,6 +243,14 @@ const PRIZE_NAMES = {
   earlyFive:'Early Five', topLine:'Top Line', middleLine:'Middle Line',
   bottomLine:'Bottom Line', corners:'Corners', fullHouse:'Full House',
 };
+
+// ── Debug panel ───────────────────────────────────────────────────────────────
+document.getElementById('dbgUrl').textContent = location.href;
+function dbgWs(msg, color) {
+  const el = document.getElementById('dbgWs');
+  el.textContent = msg; el.style.color = color || '#94a3b8';
+}
+function dbgErr(msg) { document.getElementById('dbgErr').textContent = msg; }
 
 // ── Setup ─────────────────────────────────────────────────────────────────────
 // Check URL params for rejoin
@@ -253,17 +272,32 @@ function createGame() {
   if (!name) { err.textContent = 'Enter a game name'; return; }
   if (!/^\d{4,8}$/.test(pin)) { err.textContent = 'PIN must be 4–8 digits'; return; }
   err.textContent = '';
+  dbgErr('Connecting to server…');
   gamePin = pin;
   connectWS(() => send({ type: 'createGame', name, pin }));
 }
 
 function connectWS(onOpen) {
   const host = location.hostname || 'localhost';
-  ws = new WebSocket(`ws://${host}:3000/ws`);
-  ws.onopen  = () => { onOpen && onOpen(); };
+  const url = `wss://${host}:3443/ws`;
+  dbgWs('connecting to ' + url, '#f59e0b');
+  dbgErr('');
+  ws = new WebSocket(url);
+  ws.onopen  = () => {
+    dbgWs('connected ✓', '#10b981');
+    document.getElementById('debugPanel').style.display = 'none';
+    onOpen && onOpen();
+  };
   ws.onmessage = e => handleMsg(JSON.parse(e.data));
-  ws.onclose = () => setTimeout(reconnect, 2000);
-  ws.onerror = () => {};
+  ws.onclose = (ev) => {
+    dbgWs('closed (code ' + ev.code + ')', '#ef4444');
+    dbgErr('WS closed — is the Node.js server running?');
+    setTimeout(reconnect, 2000);
+  };
+  ws.onerror = (ev) => {
+    dbgErr('WS error — server may not be running on port 3000');
+    dbgWs('error', '#ef4444');
+  };
 }
 
 function reconnect() {
@@ -291,6 +325,9 @@ function handleMsg(msg) {
       break;
     case 'nameConflict':
       document.getElementById('setupError').textContent = msg.reason;
+      break;
+    case 'gameDeleted':
+      exitToMenu();
       break;
     case 'reclaimError':
       // Show in a visible place even when setup screen is hidden (rejoin flow)
@@ -433,7 +470,6 @@ function assignTicket(playerId) { send({ type: 'assignTicket', gameId, playerId 
 function assignAll()            { send({ type: 'assignAllTickets', gameId }); }
 function kickPlayer(playerId)   { if(confirm('Kick this player?')) send({ type: 'kickPlayer', gameId, playerId }); }
 function banPlayer(playerId)    { if(confirm('Ban this player?')) send({ type: 'banPlayer', gameId, playerId }); }
-function copyGameId()           { navigator.clipboard?.writeText(gameId); }
 
 function approveClaim(idx) {
   const c = pendingClaims[idx];
@@ -449,15 +485,36 @@ function rejectClaim(idx) {
 }
 
 function updateLocalIP() {
-  // On native, ask Node.js for the IP via Capacitor bridge
-  if (window.Capacitor) {
-    // IP will come from NodejsMobile message or we just show hostname
-  }
   fetch('/api/ip').then(r => r.json()).then(d => {
-    document.getElementById('ipDisplay').textContent = `IP: ${d.ip}`;
+    localIP = d.ip;
+    document.getElementById('ipDisplay').textContent = `Players connect to: ${d.ip}`;
   }).catch(() => {
-    document.getElementById('ipDisplay').textContent = `IP: ${location.hostname}`;
+    localIP = location.hostname;
+    document.getElementById('ipDisplay').textContent = `Players connect to: ${location.hostname}`;
   });
+}
+
+function copyCastUrl() {
+  const url = `https://${localIP || location.hostname}:3443/cast.html?gameId=${gameId || ''}`;
+  navigator.clipboard?.writeText(url);
+  const btn = document.getElementById('castBtn');
+  if (btn) { const orig = btn.textContent; btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = orig, 1500); }
+}
+
+function copyIP() {
+  const ip = localIP || location.hostname;
+  navigator.clipboard?.writeText(ip);
+  const btn = document.getElementById('copyIPBtn');
+  if (btn) { const orig = btn.textContent; btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = orig, 1500); }
+}
+
+function deleteGame() {
+  if (!confirm('Delete this game? All players will be removed.')) return;
+  send({ type: 'deleteGame', gameId });
+}
+
+function exitToMenu() {
+  window.location.href = `http://${location.hostname}/launch.html`;
 }
 
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }

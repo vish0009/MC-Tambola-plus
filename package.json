@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node test.js",
     "server": "node server.js",
-    "android-sync": "node -e \"const fs=require('fs');fs.copyFileSync('server.js','nodejs/server.js');['caller.html','index.html'].forEach(f=>fs.copyFileSync('public/'+f,'nodejs/public/'+f));console.log('Android assets synced');\""
+    "android-sync": "node -e \"const fs=require('fs');fs.copyFileSync('server.js','nodejs/server.js');['caller.html','index.html','cast.html'].forEach(f=>fs.copyFileSync('public/'+f,'nodejs/public/'+f));fs.cpSync('nodejs','android/app/src/main/assets/public/nodejs',{recursive:true,force:true});console.log('Android assets synced');\"",
+    "build:android": "npx cap sync android && npm run android-sync"
   },
   "dependencies": {
     "@capacitor/android": "^5.0.0",

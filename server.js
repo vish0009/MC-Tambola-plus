@@ -1,12 +1,62 @@
 'use strict';
-const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
+// ─── TLS (self-signed, 10-year cert — generated 2026-03-16) ──────────────────
+const TLS_CERT = `-----BEGIN CERTIFICATE-----
+MIIDETCCAfmgAwIBAgIUAwKte7mCANCM76YWkFA22NHDSDswDQYJKoZIhvcNAQEL
+BQAwGDEWMBQGA1UEAwwNdGFtYm9sYS5sb2NhbDAeFw0yNjAzMTYxMjM4MjhaFw0z
+NjAzMTMxMjM4MjhaMBgxFjAUBgNVBAMMDXRhbWJvbGEubG9jYWwwggEiMA0GCSqG
+SIb3DQEBAQUAA4IBDwAwggEKAoIBAQCj955hhARPo8HydFAuZIt1038aFYsoXzoi
+r2l7hzX4W/INIpVZWijeRVA9jF16Cz7KeVdBiNsYliJQI40auewFCp0zWn9IQ/LQ
+/UcUS9MKhy7rRmbUbJNXq0X1o0jUpVxPHlcFReJzVCtzBpaKqEHbzi8t+pVcIiXq
+pegS3/QgLTS58buhWbWfjBTx/jIl6EhaA7p/U1NJUbqmGsIrRxT/FYB0Qws5tGde
+qbmEouvntGRnc/Vw17TFtvgHQpjwyHWmP/2UuITgwkTiYImPYj22S49Ix7RwDcoB
+04DKnlC1ApnUUHnzSrR+o9fi1QXj8vLcbfgop2uQm+rvkyfWrDTJAgMBAAGjUzBR
+MB0GA1UdDgQWBBQGaCPVOcfkbJqcN3ddS0L9Ja9cHTAfBgNVHSMEGDAWgBQGaCPV
+OcfkbJqcN3ddS0L9Ja9cHTAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUA
+A4IBAQBooC5/B4vOlrLBsQghzHuhEhbu2L/xDFaEO0dtFt9f21qMVdXq817LSS0T
+G3U8epoOgoLh2YSua90FckPYwPhGQQtyekhq7baIzJZZn5g2j7eEAF+TGCHHF0u4
+SwhkqwZldehztrD9MWslyO5hHFQSM19dCCjr2FuMYpF4Sl5dBjtUA+3mBd98o5Bg
+K62mYtarfK3/GEWiwDTqxBgryM6TOBbpMomupjxmQ/5/Oq/IQxUmFStMIy4DWRlQ
+2bfZYyVt35Bw1htAh/40x7sd7KSkqbDUOqcMaSo7+nUBc86CylO7w8aQnZT5AWqP
+9U5s2dfE8VTHKAsvsfH2a4bh6E17
+-----END CERTIFICATE-----`;
+
+const TLS_KEY = `-----BEGIN PRIVATE KEY-----
+MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQCj955hhARPo8Hy
+dFAuZIt1038aFYsoXzoir2l7hzX4W/INIpVZWijeRVA9jF16Cz7KeVdBiNsYliJQ
+I40auewFCp0zWn9IQ/LQ/UcUS9MKhy7rRmbUbJNXq0X1o0jUpVxPHlcFReJzVCtz
+BpaKqEHbzi8t+pVcIiXqpegS3/QgLTS58buhWbWfjBTx/jIl6EhaA7p/U1NJUbqm
+GsIrRxT/FYB0Qws5tGdeqbmEouvntGRnc/Vw17TFtvgHQpjwyHWmP/2UuITgwkTi
+YImPYj22S49Ix7RwDcoB04DKnlC1ApnUUHnzSrR+o9fi1QXj8vLcbfgop2uQm+rv
+kyfWrDTJAgMBAAECggEAI4En43fBszkDcyuqfRE6fY4JdK17j4dnQEF5ds0la50F
+QcDeVBXIybB6mok9aILs2s0BjuhCgQVpcq7wC/x8Ve8hcRBEhXJpLsXZUVTF4v64
+sytwcsj78rzcjj8IMzuHTH6GW1bxnQV5zxN7H5UlhaIU50DefK/MRA4evY+O/jRS
+4K00koxhSKJrQKHkkS0cZ8q9snCN9rGlfrO4HzM3SZoFmLspxlcX4Z3eAvBg+EFM
+ZN1gyqADSpO2wUqmEWZNrdSIjk6WPmUFqVAG5xKRlickj7Hp/vJ12ZSuaiZIOg+G
+Vi6n68ERq1CXq6SAurH71uNUQKTHzd9FuZk0pXkxPQKBgQDXwYqdVX0VC8s5tIaE
+amC2l2MNsZaB0vfFrt57QWuqqLGoDX4nkccTn0+kSnCWgepg08AVnZOW/hDOzvzR
+Ze2CnM0cMb/6gyQSOCPslb/jhGOKtagcyVfCdGdWks3m013Y3SpTuvdXF295N48S
+/2BYGxpAAMl6dgoQrRP7v4BiIwKBgQDCjSNI8kcsE7/rnn/5J6WPCbyzId6nOiRp
+dZAcNxi5I0Kc4A29+u39mHaJv6WEocQV1IFHiO2sDC5xuIt+/HrjFmW4+xQF3XpV
+jCudseZ1PcgAsvkHf883aSdA83MR5WZ5UUHIuz09nEW5Ys4WQ9OzJaRocHCPQ2RY
+jq3j8BmuIwKBgQC+T6nFPjMm7VBFhkdhZbQJW1+0JIFt4nlLlgQJFJuz3TlX0w8E
+OEIxvMSzVjYZjF8BKca1Sll1RoXs5gd7bT0jiMwjon6EqkiXCY4mkbDBL3XeVH4F
+ZlRS4fqFEtksUiTltbAwSysBV1qswaUiTMDe9okhC5CsxJH8Q67s0O6doQKBgEJI
+Q5U+tfDWabSks4T3dPheoOOGzoy6yl0DqK10OAAbez5nN0dajmqv3vLfUEz3sA6f
+78unYxIStGAaN6xz6Iolv1JeeFvnMR6kOtfnHFUlT1atoxpi+P4v3SfLyZB3T4pV
+nMv+vsaWz0px1zTOtvl6AaFzbWXh1/Yz5hqaWqVxAoGBAKz2QVZMY3i1Nj5bBhb3
+KLZnBrxQ+VkIu2ollnGqY+cx0S0jBjeRewU16w7+i3KVhAzriTYL8OdychmcJ7V4
+kxFzMoTlyPhpnVC4UKTqpIjDvbIIRB31GoEk0apuTXV1wof+n5KpBENKg3igoer+
+ovDKsmyJt7YAT5JSMbUbGd03
+-----END PRIVATE KEY-----`;
+
 // ─── Constants ────────────────────────────────────────────────────────────────
-const PORT = 3000;
+const PORT = 3443;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const STATE_FILE = path.join(__dirname, 'gamestate.json');
 const MAX_PLAYERS = 50;
@@ -104,6 +154,7 @@ function loadState() {
         autoTimer: null,
         callerSocket: null,
         bannedNames: new Set(g.bannedNames || []),
+        castSockets: new Set(),
         players,
       });
     }
@@ -114,11 +165,32 @@ function loadState() {
 }
 
 // ─── HTTP request handler ─────────────────────────────────────────────────────
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+};
+
 function handleHTTP(req, res) {
+  // CORS preflight
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, CORS_HEADERS);
+    res.end();
+    return;
+  }
+
   // /api/ip endpoint
   if (req.url === '/api/ip') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.writeHead(200, { 'Content-Type': 'application/json', ...CORS_HEADERS });
     res.end(JSON.stringify({ ip: getLocalIP() }));
+    return;
+  }
+
+  // /api/shutdown — caller requests clean server exit
+  if (req.url === '/api/shutdown') {
+    res.writeHead(200, { 'Content-Type': 'application/json', ...CORS_HEADERS });
+    res.end(JSON.stringify({ ok: true }));
+    setTimeout(() => process.exit(0), 200);
     return;
   }
 
@@ -140,8 +212,8 @@ function handleHTTP(req, res) {
   });
 }
 
-// ─── HTTP server ──────────────────────────────────────────────────────────────
-const server = http.createServer(handleHTTP);
+// ─── HTTPS server ─────────────────────────────────────────────────────────────
+const server = https.createServer({ cert: TLS_CERT, key: TLS_KEY }, handleHTTP);
 
 // ─── WebSocket (no external library — raw upgrade) ───────────────────────────
 function wsHandshake(req, socket) {
@@ -255,6 +327,25 @@ function makeNumberPool() {
   return shuffle(Array.from({length: 90}, (_, i) => i + 1));
 }
 
+function castStateFor(game) {
+  return {
+    gameId: game.gameId,
+    name: game.name,
+    phase: game.phase,
+    calledNumbers: game.calledNumbers,
+    currentNumber: game.currentNumber,
+    remaining: game.remaining.length,
+    prizes: game.prizes,
+    playerCount: game.players.size,
+  };
+}
+
+function broadcastCast(game) {
+  if (!game.castSockets || game.castSockets.size === 0) return;
+  const msg = { type: 'castUpdate', state: castStateFor(game) };
+  for (const s of game.castSockets) sendWS(s, msg);
+}
+
 function callerStateFor(game) {
   return {
     gameId: game.gameId,
@@ -334,6 +425,7 @@ function handleMessage(socket, msg) {
         players: new Map(), prizes: makePrizesState(),
         speed: 5, autoMode: false, autoTimer: null,
         callerSocket: socket, bannedNames: new Set(),
+        castSockets: new Set(),
         createdAt: Date.now(), lastActivity: Date.now(),
       };
       games.set(newGameId, newGame);
@@ -341,6 +433,15 @@ function handleMessage(socket, msg) {
       saveState();
       sendWS(socket, { type: 'gameCreated', gameId: newGameId });
       sendWS(socket, { type: 'stateUpdate', state: callerStateFor(newGame) });
+      break;
+    }
+
+    // ── Cast/TV observer ─────────────────────────────────────────────────────
+    case 'joinCast': {
+      if (!game) { sendWS(socket, { type: 'castError', reason: 'Game not found' }); break; }
+      game.castSockets.add(socket);
+      socketMeta.set(socket, { role: 'cast', gameId });
+      sendWS(socket, { type: 'castUpdate', state: castStateFor(game) });
       break;
     }
 
@@ -450,6 +551,7 @@ function scheduleAutoCall(game) {
       saveState();
       broadcastPlayers(game, { type: 'numberCalled', number: num, calledNumbers: game.calledNumbers });
       sendWS(game.callerSocket, { type: 'stateUpdate', state: callerStateFor(game) });
+      broadcastCast(game);
       if (game.autoMode) scheduleAutoCall(game);
     } catch(e) { console.error('[autoCall error]', e.message); }
   }, game.speed * 1000);
@@ -467,6 +569,7 @@ function endGame(game, reason) {
   saveState();
   broadcastPlayers(game, { type: 'gameEnded', reason });
   sendWS(game.callerSocket, { type: 'stateUpdate', state: callerStateFor(game) });
+  broadcastCast(game);
 }
 
 // ─── Disconnect handler ───────────────────────────────────────────────────────
@@ -475,7 +578,9 @@ function handleDisconnect(socket) {
   if (!meta) return;
   const game = games.get(meta.gameId);
   if (!game) return;
-  if (meta.role === 'caller') {
+  if (meta.role === 'cast') {
+    game.castSockets && game.castSockets.delete(socket);
+  } else if (meta.role === 'caller') {
     game.callerSocket = null;
   } else if (meta.role === 'player') {
     const player = game.players.get(meta.playerId);
@@ -508,6 +613,7 @@ function handleCallerMessage(socket, msg, game) {
       saveState();
       broadcastPlayers(game, { type: 'gameStarted' });
       sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      broadcastCast(game);
       break;
     }
     case 'pauseGame': {
@@ -519,6 +625,7 @@ function handleCallerMessage(socket, msg, game) {
       saveState();
       broadcastPlayers(game, { type: 'gamePaused' });
       sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      broadcastCast(game);
       break;
     }
     case 'resumeGame': {
@@ -528,11 +635,24 @@ function handleCallerMessage(socket, msg, game) {
       saveState();
       broadcastPlayers(game, { type: 'gameResumed' });
       sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      broadcastCast(game);
       break;
     }
     case 'endGame': {
       endGame(game, 'Host ended the game');
       sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      break;
+    }
+    case 'deleteGame': {
+      // End first so players get the gameEnded message, then kick
+      if (game.phase !== 'ended') endGame(game, 'Host closed the game');
+      for (const p of game.players.values()) {
+        sendWS(p.socket, { type: 'kicked', reason: 'Host closed the game' });
+        if (p.socket && !p.socket.destroyed) p.socket.destroy();
+      }
+      games.delete(gameId);
+      saveState();
+      sendWS(socket, { type: 'gameDeleted' });
       break;
     }
     case 'resetGame': {
@@ -564,6 +684,7 @@ function handleCallerMessage(socket, msg, game) {
       saveState();
       broadcastPlayers(game, { type: 'numberCalled', number: num, calledNumbers: game.calledNumbers });
       sendWS(socket, { type: 'stateUpdate', state: callerStateFor(game) });
+      broadcastCast(game);
       break;
     }
     case 'setSpeed': {
@@ -644,6 +765,7 @@ function handleCallerMessage(socket, msg, game) {
       saveState();
       broadcastPlayers(game, { type: 'prizeClaimed', prizeKey, prizeName: PRIZE_NAMES[prizeKey], playerName: ap.name });
       sendWS(game.callerSocket, { type: 'stateUpdate', state: callerStateFor(game) });
+      broadcastCast(game);
       if (prizeKey === 'fullHouse') endGame(game, `Full House claimed by ${ap.name}`);
       break;
     }
@@ -808,14 +930,30 @@ function validateClaim(game, playerId, prizeKey) {
   }
 }
 
+// ─── Periodic cleanup ─────────────────────────────────────────────────────────
+function cleanupExpiredGames() {
+  const now = Date.now();
+  let count = 0;
+  for (const [id, g] of games) {
+    if (now - g.lastActivity > GAME_EXPIRY_MS) {
+      clearAutoTimer(g);
+      games.delete(id);
+      count++;
+    }
+  }
+  if (count) { console.log(`[cleanup] Removed ${count} expired game(s)`); saveState(); }
+}
+
 // ─── Start (only when run directly, not when required by tests) ───────────────
 if (require.main === module) {
   loadState();
+  setInterval(cleanupExpiredGames, 60 * 60 * 1000); // hourly
   server.listen(PORT, '0.0.0.0', () => {
     const ip = getLocalIP();
     console.log(`\n╔══════════════════════════════════╗`);
     console.log(`║  MC Tambola Plus — Server Ready  ║`);
-    console.log(`║  Local: http://${ip}:${PORT}  ║`);
+    console.log(`║  Host:  https://${ip}:${PORT}  ║`);
+    console.log(`║  Cast:  https://${ip}:${PORT}/cast.html  ║`);
     console.log(`╚══════════════════════════════════╝\n`);
   });
 }

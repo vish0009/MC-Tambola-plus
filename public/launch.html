@@ -90,6 +90,15 @@
 <div class="logo">🎱 MC Tambola</div>
 <div class="tagline">Multiplayer Housie for your phone</div>
 
+<!-- Diagnostic overlay -->
+<div id="diagOverlay">
+  <div id="diagHeader">
+    <span>Server Startup Log</span>
+    <button id="diagClose" onclick="document.getElementById('diagOverlay').style.display='none'">✕ close</button>
+  </div>
+  <div id="diagLog"></div>
+</div>
+
 <!-- Main buttons -->
 <div id="mainMenu">
   <button class="btn btn-host" onclick="hostGame()">🎙️ Host Game</button>
@@ -116,6 +125,40 @@
   <button class="back-link" onclick="showMain()">← Back</button>
 </div>
 
+<style>
+  #diagOverlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.88);
+    z-index: 999;
+    flex-direction: column;
+    padding: 1rem;
+  }
+  #diagHeader {
+    color: #f59e0b;
+    font-weight: 700;
+    font-size: 0.9rem;
+    margin-bottom: 0.5rem;
+    display: flex;
+    justify-content: space-between;
+  }
+  #diagLog {
+    flex: 1;
+    overflow-y: auto;
+    font-size: 0.75rem;
+    font-family: monospace;
+    line-height: 1.6;
+    background: #0a0f1e;
+    padding: 0.5rem;
+    border-radius: 0.5rem;
+    border: 1px solid #2d3a5c;
+  }
+  #diagClose {
+    background: none; border: none; color: #94a3b8;
+    cursor: pointer; font-size: 0.8rem; padding: 0;
+  }
+</style>
 <script>
 function showMain() {
   document.getElementById('mainMenu').style.display = '';
@@ -134,28 +177,80 @@ function showRejoin() {
   document.getElementById('rejoinError').textContent = '';
 }
 
+function dbg(msg, color) {
+  const el = document.getElementById('diagLog');
+  const line = document.createElement('div');
+  line.style.color = color || '#94a3b8';
+  line.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+function showDiag() {
+  document.getElementById('diagOverlay').style.display = 'flex';
+}
+
 function hostGame() {
   if (window.Capacitor && window.Capacitor.isNativePlatform()) {
-    const NodeJS = window.Capacitor.Plugins.NodeJS;
-    if (!NodeJS || typeof NodeJS.start !== 'function') {
-      window.location.href = '/caller.html';
-      return;
+    const btn = document.querySelector('.btn-host');
+    btn.textContent = '⏳ Starting server…';
+    btn.disabled = true;
+    showDiag();
+
+    // Phase 1: Plugin diagnostics
+    const cap = window.Capacitor;
+    dbg('Capacitor version: ' + (cap.version || cap.CapacitorVersion || '?'), '#10b981');
+    dbg('isNativePlatform: ' + cap.isNativePlatform(), '#10b981');
+
+    const plugins = cap.Plugins || {};
+    const pluginKeys = Object.keys(plugins);
+    dbg('Plugins registered: ' + pluginKeys.join(', '), '#94a3b8');
+
+    const nodePlugin = plugins.NodeJS;
+    if (nodePlugin) {
+      dbg('NodeJS plugin FOUND: ' + JSON.stringify(Object.keys(nodePlugin)), '#10b981');
+    } else {
+      dbg('NodeJS plugin NOT in Capacitor.Plugins!', '#ef4444');
     }
-    const timeout = setTimeout(() => {
-      alert('Server startup timed out. Trying fallback…');
-      window.location.href = '/caller.html';
-    }, 10000);
-    NodeJS.start()
-      .then(() => {
-        clearTimeout(timeout);
-        window.location.href = 'http://localhost:3000/caller.html';
-      })
-      .catch(err => {
-        clearTimeout(timeout);
-        console.error('NodeJS start failed:', err);
-        alert('Failed to start game server. Trying fallback…');
-        window.location.href = '/caller.html';
-      });
+
+    // Phase 2: HTTP polling
+    dbg('Polling https://localhost:3443/api/ip …', '#f59e0b');
+
+    function pollServer(attempt) {
+      fetch('https://localhost:3443/api/ip', { cache: 'no-store' })
+        .then(r => {
+          dbg('Fetch attempt ' + attempt + ': HTTP ' + r.status, r.ok ? '#10b981' : '#f59e0b');
+          if (r.ok) {
+            dbg('Server ready! Navigating…', '#10b981');
+            window.location.href = 'https://localhost:3443/caller.html';
+          } else {
+            retry(attempt);
+          }
+        })
+        .catch(err => {
+          if (attempt === 0 || attempt % 5 === 0) {
+            dbg('Fetch attempt ' + attempt + ' error: ' + err.name + ' — ' + err.message, '#ef4444');
+          }
+          retry(attempt);
+        });
+    }
+
+    function retry(attempt) {
+      if (attempt < 80) {
+        btn.textContent = '⏳ Starting server… (' + attempt + ')';
+        setTimeout(() => pollServer(attempt + 1), 500);
+      } else {
+        btn.textContent = '❌ Server failed — tap to retry';
+        btn.disabled = false;
+        dbg('All 80 attempts failed (40s). Possible causes:', '#ef4444');
+        dbg('  • Node.js Mobile native library crash', '#ef4444');
+        dbg('  • server.js threw an unhandled error', '#ef4444');
+        dbg('  • CORS policy blocking fetch to localhost:3000', '#ef4444');
+        dbg('  • nodejs/ assets not found in APK', '#ef4444');
+      }
+    }
+
+    pollServer(0);
   } else {
     window.location.href = '/caller.html';
   }
@@ -165,7 +260,7 @@ function connectToHost() {
   const ip = document.getElementById('ipInput').value.trim();
   if (!ip) { document.getElementById('ipError').textContent = 'Enter an IP address'; return; }
   document.getElementById('ipError').textContent = '';
-  window.location.href = `http://${ip}:3000/index.html`;
+  window.location.href = `https://${ip}:3443/index.html`;
 }
 
 function doRejoinCaller() {
@@ -175,7 +270,7 @@ function doRejoinCaller() {
   const err = document.getElementById('rejoinError');
   if (!ip || !gid || !pin) { err.textContent = 'All fields required'; return; }
   err.textContent = '';
-  window.location.href = `http://${ip}:3000/caller.html?gameId=${gid}&pin=${encodeURIComponent(pin)}&rejoin=1`;
+  window.location.href = `https://${ip}:3443/caller.html?gameId=${gid}&pin=${encodeURIComponent(pin)}&rejoin=1`;
 }
 </script>
 </body>

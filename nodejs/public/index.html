@@ -168,6 +168,13 @@ input:focus { border-color: #f59e0b; }
 </div>
 
 <script>
+// Redirect native app users to the role-selection screen.
+// Remote players connecting via browser won't have window.Capacitor.
+if (window.Capacitor && window.Capacitor.isNativePlatform()) {
+  window.location.replace('launch.html');
+}
+</script>
+<script>
 // ── State ─────────────────────────────────────────────────────────────────────
 let ws, myPlayerId, myGameId, myName;
 let ticket = null, marked = new Set(), calledSet = new Set();
@@ -195,7 +202,7 @@ function checkRejoin(gameId) {
 
 function connectWS() {
   const host = location.hostname || 'localhost';
-  ws = new WebSocket(`ws://${host}:3000/ws`);
+  ws = new WebSocket(`wss://${host}:3443/ws`);
   ws.onopen = () => {
     setConn(true);
     send({ type: 'listGames' });

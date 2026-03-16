@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>MC Tambola — Cast</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: #0f1729;
+  color: #f1f5f9;
+  font-family: system-ui, sans-serif;
+  height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Header ── */
+#header {
+  background: #1a2340;
+  padding: 0.6rem 1.2rem;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  border-bottom: 2px solid #2d3a5c;
+  flex-shrink: 0;
+}
+#headerTitle { font-size: clamp(1rem, 2.5vw, 1.6rem); font-weight: 900; color: #f59e0b; }
+#headerGame  { font-size: clamp(0.75rem, 1.8vw, 1.1rem); color: #94a3b8; }
+#headerPhase { margin-left: auto; }
+.badge { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 0.4rem; font-size: clamp(0.65rem,1.5vw,0.9rem); font-weight: 700; text-transform: uppercase; }
+.badge-lobby   { background: #2d3a5c; color: #94a3b8; }
+.badge-playing { background: #10b981; color: #fff; }
+.badge-paused  { background: #f59e0b; color: #0f1729; }
+.badge-ended   { background: #ef4444; color: #fff; }
+#connDot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #ef4444; }
+#connDot.online { background: #10b981; }
+
+/* ── Main layout: portrait (default / TV portrait) ── */
+#main {
+  flex: 1;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 0.6rem;
+  padding: 0.6rem;
+}
+
+/* ── Landscape: 3-column ── */
+@media (orientation: landscape) and (min-width: 600px) {
+  #main {
+    grid-template-rows: 1fr;
+    grid-template-columns: 22% 1fr 26%;
+  }
+  #colLeft  { display: flex; flex-direction: column; justify-content: center; }
+  #colRight { display: flex; flex-direction: column; justify-content: flex-start; }
+}
+
+/* ── Current number panel ── */
+#colLeft {
+  background: #1a2340;
+  border-radius: 0.875rem;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+#colLeft h2 { font-size: clamp(0.6rem,1.5vw,0.8rem); color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; }
+
+#currentNum {
+  font-size: clamp(4.5rem, 14vw, 12rem);
+  font-weight: 900;
+  color: #f59e0b;
+  line-height: 1;
+  text-align: center;
+  animation: pop 0.5s ease;
+}
+@keyframes pop {
+  0%   { transform: scale(0.4); opacity: 0; }
+  70%  { transform: scale(1.15); }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+#lastNums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  justify-content: center;
+  margin-top: 0.25rem;
+}
+.lnum {
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.4rem;
+  background: #2d3a5c;
+  font-size: clamp(0.75rem, 1.8vw, 1.2rem);
+  font-weight: 600;
+  color: #94a3b8;
+}
+#calledCount {
+  font-size: clamp(0.65rem, 1.4vw, 0.9rem);
+  color: #94a3b8;
+  margin-top: 0.25rem;
+}
+
+/* ── Number board ── */
+#colCenter {
+  background: #1a2340;
+  border-radius: 0.875rem;
+  padding: 0.75rem;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+#colCenter h2 { font-size: clamp(0.6rem,1.4vw,0.8rem); color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; flex-shrink: 0; }
+#board {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: clamp(2px, 0.4vw, 5px);
+  align-content: start;
+}
+.cell {
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: clamp(3px, 0.5vw, 6px);
+  font-size: clamp(0.55rem, 1.3vw, 1rem);
+  font-weight: 600;
+  background: #0f1729;
+  color: #94a3b8;
+  transition: all 0.3s;
+}
+.cell.called {
+  background: #f59e0b;
+  color: #0f1729;
+  box-shadow: 0 0 clamp(4px,1vw,10px) rgba(245,158,11,0.6);
+}
+.cell.current {
+  background: #fff;
+  color: #0f1729;
+  box-shadow: 0 0 clamp(6px,1.5vw,16px) rgba(255,255,255,0.8);
+  animation: pulse 1s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%,100% { box-shadow: 0 0 clamp(6px,1.5vw,16px) rgba(255,255,255,0.8); }
+  50%      { box-shadow: 0 0 clamp(10px,2.5vw,28px) rgba(255,255,255,0.4); }
+}
+
+/* ── Prizes ── */
+#colRight {
+  background: #1a2340;
+  border-radius: 0.875rem;
+  padding: 0.75rem;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+#colRight h2 { font-size: clamp(0.6rem,1.4vw,0.8rem); color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; flex-shrink: 0; margin-bottom: 0.2rem; }
+.prize-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: clamp(0.3rem, 0.8vw, 0.6rem) 0;
+  border-bottom: 1px solid #2d3a5c;
+  transition: background 0.5s;
+}
+.prize-row:last-child { border-bottom: none; }
+.prize-row.flash { background: rgba(16,185,129,0.2); border-radius: 0.4rem; }
+.prize-name {
+  font-size: clamp(0.75rem, 1.6vw, 1.1rem);
+  font-weight: 600;
+}
+.prize-status {
+  font-size: clamp(0.65rem, 1.3vw, 0.9rem);
+  text-align: right;
+}
+.prize-status.claimed { color: #10b981; font-weight: 700; }
+.prize-status.unclaimed { color: #4a5568; }
+
+/* ── Game list (shown when no gameId in URL) ── */
+#screenList {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 2rem;
+}
+#screenList h1 { font-size: 2rem; color: #f59e0b; }
+#screenList p  { color: #94a3b8; text-align: center; }
+.game-item {
+  width: 100%;
+  max-width: 420px;
+  padding: 1rem 1.25rem;
+  background: #1a2340;
+  border-radius: 0.875rem;
+  cursor: pointer;
+  border: 2px solid transparent;
+  transition: border-color 0.2s;
+}
+.game-item:hover { border-color: #f59e0b; }
+.game-item .gname { font-weight: 700; font-size: 1.1rem; }
+.game-item .gmeta { font-size: 0.85rem; color: #94a3b8; margin-top: 0.2rem; }
+#gameListItems { width: 100%; max-width: 420px; }
+
+/* ── Reconnecting overlay ── */
+#reconnecting {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(15,23,41,0.85);
+  z-index: 100;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  color: #94a3b8;
+}
+#reconnecting.show { display: flex; }
+</style>
+</head>
+<body>
+
+<!-- Header (shown during cast display) -->
+<div id="header" style="display:none">
+  <span id="connDot"></span>
+  <span id="headerTitle">🎱 MC Tambola</span>
+  <span id="headerGame"></span>
+  <span id="headerPhase"><span class="badge badge-lobby" id="phaseBadge">lobby</span></span>
+</div>
+
+<!-- Game list (when no gameId param) -->
+<div id="screenList">
+  <h1>🎱 MC Tambola — Cast Mode</h1>
+  <p>Select a game to display on this screen</p>
+  <div id="gameListItems"><div style="color:#94a3b8">Connecting…</div></div>
+</div>
+
+<!-- Cast display -->
+<div id="main" style="display:none">
+  <div id="colLeft">
+    <h2>Current Number</h2>
+    <div id="currentNum">—</div>
+    <div id="lastNums"></div>
+    <div id="calledCount">0 / 90 called</div>
+  </div>
+
+  <div id="colCenter">
+    <h2>Number Board</h2>
+    <div id="board"></div>
+  </div>
+
+  <div id="colRight">
+    <h2>Prizes</h2>
+    <div id="prizesList"></div>
+  </div>
+</div>
+
+<!-- Reconnecting overlay -->
+<div id="reconnecting">⟳ Reconnecting…</div>
+
+<script>
+const PRIZE_NAMES = {
+  earlyFive:'Early Five', topLine:'Top Line', middleLine:'Middle Line',
+  bottomLine:'Bottom Line', corners:'Corners', fullHouse:'Full House',
+};
+const PRIZE_ORDER = ['earlyFive','topLine','middleLine','bottomLine','corners','fullHouse'];
+
+let ws, castGameId, state = null;
+const params = new URLSearchParams(location.search);
+castGameId = params.get('gameId') || null;
+
+// ── Board init ──────────────────────────────────────────────────────────────
+function initBoard() {
+  const board = document.getElementById('board');
+  board.innerHTML = '';
+  for (let i = 1; i <= 90; i++) {
+    const d = document.createElement('div');
+    d.className = 'cell'; d.id = `c${i}`; d.textContent = i;
+    board.appendChild(d);
+  }
+}
+initBoard();
+
+// ── WebSocket ───────────────────────────────────────────────────────────────
+function connectWS() {
+  const host = location.hostname || 'localhost';
+  const port = location.port || '3443';
+  ws = new WebSocket(`wss://${host}:${port}/ws`);
+  ws.onopen = () => {
+    document.getElementById('connDot').className = 'online';
+    document.getElementById('reconnecting').classList.remove('show');
+    if (castGameId) {
+      send({ type: 'joinCast', gameId: castGameId });
+    } else {
+      send({ type: 'listGames' });
+    }
+  };
+  ws.onmessage = e => handleMsg(JSON.parse(e.data));
+  ws.onclose = () => {
+    document.getElementById('connDot').className = '';
+    document.getElementById('reconnecting').classList.add('show');
+    setTimeout(connectWS, 2000);
+  };
+  ws.onerror = () => {};
+}
+
+function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+// ── Message handler ─────────────────────────────────────────────────────────
+function handleMsg(msg) {
+  switch (msg.type) {
+    case 'gameList':
+      renderGameList(msg.games);
+      break;
+    case 'castUpdate':
+      state = msg.state;
+      showCast();
+      renderAll();
+      break;
+    case 'castError':
+      document.getElementById('gameListItems').innerHTML =
+        `<div style="color:#ef4444">${msg.reason}</div>`;
+      break;
+  }
+}
+
+// ── Screens ─────────────────────────────────────────────────────────────────
+function showCast() {
+  document.getElementById('screenList').style.display = 'none';
+  document.getElementById('header').style.display = '';
+  document.getElementById('main').style.display = '';
+}
+
+function renderGameList(games) {
+  const div = document.getElementById('gameListItems');
+  if (!games || games.length === 0) {
+    div.innerHTML = '<div style="color:#94a3b8;text-align:center">No games running. Ask host to start a game.</div>';
+    return;
+  }
+  div.innerHTML = games.map(g => `
+    <div class="game-item" onclick="joinGame('${esc(g.gameId)}','${esc(g.name)}')">
+      <div class="gname">${esc(g.name)}</div>
+      <div class="gmeta">${g.playerCount} player${g.playerCount !== 1?'s':''} &nbsp;
+        <span class="badge badge-${g.phase}">${g.phase}</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+function joinGame(gid, gname) {
+  castGameId = gid;
+  // Update URL without reload so refresh works
+  history.replaceState(null, '', `?gameId=${gid}`);
+  send({ type: 'joinCast', gameId: gid });
+}
+
+// ── Render ───────────────────────────────────────────────────────────────────
+function renderAll() {
+  if (!state) return;
+  const { name, phase, calledNumbers, currentNumber, remaining, prizes, playerCount } = state;
+
+  // Header
+  document.getElementById('headerGame').textContent = name + (playerCount ? ` · ${playerCount} players` : '');
+  const badge = document.getElementById('phaseBadge');
+  badge.textContent = phase;
+  badge.className = `badge badge-${phase}`;
+
+  // Current number
+  const cn = document.getElementById('currentNum');
+  if (currentNumber && currentNumber !== Number(cn.dataset.last)) {
+    cn.dataset.last = currentNumber;
+    cn.textContent = currentNumber;
+    cn.style.animation = 'none';
+    requestAnimationFrame(() => { cn.style.animation = ''; });
+  } else if (!currentNumber) {
+    cn.textContent = '—';
+  }
+
+  // Last numbers
+  const last8 = (calledNumbers || []).slice(-9).reverse().filter(n => n !== currentNumber).slice(0, 8);
+  document.getElementById('lastNums').innerHTML = last8.map(n =>
+    `<span class="lnum">${n}</span>`).join('');
+
+  // Called count
+  const called = (calledNumbers || []).length;
+  document.getElementById('calledCount').textContent = `${called} / 90 called`;
+
+  // Board
+  const calledSet = new Set(calledNumbers || []);
+  for (let i = 1; i <= 90; i++) {
+    const el = document.getElementById(`c${i}`);
+    if (!el) continue;
+    if (i === currentNumber) el.className = 'cell current called';
+    else if (calledSet.has(i)) el.className = 'cell called';
+    else el.className = 'cell';
+  }
+
+  // Prizes
+  renderPrizes(prizes);
+}
+
+let prevPrizes = {};
+function renderPrizes(prizes) {
+  if (!prizes) return;
+  const div = document.getElementById('prizesList');
+  div.innerHTML = PRIZE_ORDER.map(key => {
+    const p = prizes[key] || {};
+    const cls = p.claimed ? 'claimed' : 'unclaimed';
+    const status = p.claimed ? `✓ ${esc(p.winnerName || '')}` : '—';
+    const flash = p.claimed && (!prevPrizes[key] || !prevPrizes[key].claimed) ? ' flash' : '';
+    if (flash) setTimeout(() => {
+      const el = document.querySelector(`.prize-row[data-key="${key}"]`);
+      if (el) el.classList.remove('flash');
+    }, 2000);
+    return `<div class="prize-row${flash}" data-key="${key}">
+      <span class="prize-name">${PRIZE_NAMES[key]}</span>
+      <span class="prize-status ${cls}">${status}</span>
+    </div>`;
+  }).join('');
+  prevPrizes = JSON.parse(JSON.stringify(prizes));
+}
+
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+connectWS();
+</script>
+</body>
+</html>
